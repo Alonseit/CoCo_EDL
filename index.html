@@ -46,7 +46,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.2</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.3</span>
                 </h1>
             </div>
             
@@ -763,6 +763,7 @@
 
         // --- VIEWS & CONTROLLERS ---
         const app = {
+            _monthInitialized: false,
             init: async () => {
                 await store.init();
             },
@@ -774,6 +775,11 @@
                     if (!Array.isArray(store.data.recurringItems)) store.data.recurringItems = [];
                     if (!store.data.settings) store.data.settings = {};
                     store.data.settings.schemaVersion = 3;
+                    // Al abrir la app, posicionarse siempre en el mes actual (sin alterar histórico ni lastReconciled)
+                    if (!app._monthInitialized) {
+                        store.data.settings.currentMonth = getMonthString(new Date());
+                        app._monthInitialized = true;
+                    }
                     // Adaptación retroactiva
                     store.data.categories.forEach(c => {
                         if (c.targetDate === undefined) c.targetDate = null;
@@ -783,8 +789,8 @@
             },
             toggleMode: () => { store.data.settings.isAdmin = document.getElementById('mode-toggle').checked; store.save(); app.render(); },
             setTab: (tabId) => { store.data.settings.activeTab = tabId; store.save(); app.render(); },
-            prevMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1] - 2, 1)); if (store.data.settings.isAdmin) store.save(); app.render(); },
-            nextMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1], 1)); if (store.data.settings.isAdmin) store.save(); app.render(); },
+            prevMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1] - 2, 1)); app.render(); },
+            nextMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1], 1)); app.render(); },
             
             // --- MODAL DE MOVIMIENTOS POR CUENTA EN VISOR ---
             viewAccountTxs: (accountId) => {
@@ -1160,12 +1166,100 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
+            _txFilter: { q: '', acc: '', month: '', uncatOnly: false },
+            setTxFilter: (key, val) => {
+                app._txFilter[key] = val;
+                app.renderAdminTransactions();
+            },
+            clearTxFilter: () => {
+                app._txFilter = { q: '', acc: '', month: '', uncatOnly: false };
+                app.renderAdminTransactions();
+            },
+            applyRulesToExisting: () => {
+                if (!Array.isArray(store.data.payeeRules) || store.data.payeeRules.length === 0) {
+                    return ui.showToast("Primero crea al menos una regla en 'Ajustes y Reglas'", "error");
+                }
+                let count = 0;
+                store.data.transactions.forEach(t => {
+                    if (t.type === 'transfer' || t.categoryId) return;
+                    const sug = engine.suggestCategory(t.payee);
+                    if (sug) { t.categoryId = sug; count++; }
+                });
+                if (count > 0) {
+                    store.save();
+                    app.render();
+                    ui.showToast(`${count} movimientos categorizados automáticamente`, "success");
+                } else {
+                    ui.showToast("No se encontraron movimientos sin categoría que coincidan con tus reglas", "info");
+                }
+            },
+            openConvertToTransfer: (txId) => {
+                const t = store.data.transactions.find(x => x.id === txId);
+                if (!t || t.type === 'transfer') return;
+                const others = store.data.accounts.filter(a => a.id !== t.accountId);
+                if (others.length === 0) return ui.showToast("Necesitas al menos 2 cuentas para crear una transferencia", "error");
+                const opts = others.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+                const directionText = t.amount < 0
+                    ? `Salida desde <strong>${escapeHtml(store.data.accounts.find(a => a.id === t.accountId)?.name || '')}</strong> hacia:`
+                    : `Entrada hacia <strong>${escapeHtml(store.data.accounts.find(a => a.id === t.accountId)?.name || '')}</strong> desde:`;
+                const body = `<div class="space-y-3 text-sm">
+                    <div class="bg-gray-50 border rounded-lg p-3">
+                        <div class="font-medium text-gray-800">${escapeHtml(t.payee)}</div>
+                        <div class="text-xs text-gray-500">${formatDate(t.date)} · <strong>${formatCurrency(t.amount)}</strong></div>
+                    </div>
+                    <p class="text-gray-600 text-xs">${directionText}</p>
+                    <select id="conv-trf-other" class="w-full border rounded-lg p-2 text-sm">${opts}</select>
+                    <p class="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-lg p-2">Al convertirla en transferencia interna dejará de contar como ingreso/gasto en Informes y Presupuesto.</p>
+                </div>`;
+                const footer = `<button onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cancelar</button>
+                    <button onclick="app.executeConvertToTransfer('${t.id}')" class="px-4 py-2 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-sm font-semibold">⇄ Convertir</button>`;
+                ui.showModal('Convertir a Transferencia Interna', body, footer);
+            },
+            executeConvertToTransfer: (txId) => {
+                const t = store.data.transactions.find(x => x.id === txId);
+                const otherId = document.getElementById('conv-trf-other')?.value;
+                if (!t || !otherId || otherId === t.accountId) return;
+                const mag = Math.abs(Number(t.amount) || 0);
+                if (t.amount < 0) {
+                    // Salida: origen = t.accountId, destino = otherId
+                    t.transferAccountId = otherId;
+                } else {
+                    // Entrada: origen = otherId, destino = t.accountId
+                    t.transferAccountId = t.accountId;
+                    t.accountId = otherId;
+                }
+                t.type = 'transfer';
+                t.categoryId = null;
+                t.amount = mag;
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast("Convertida a transferencia interna", "success");
+            },
             renderAdminTransactions: () => {
-                const txs = [...store.data.transactions].sort((a, b) => b.date.localeCompare(a.date));
+                const allTxs = [...store.data.transactions].sort((a, b) => b.date.localeCompare(a.date));
                 const idx = engine.getIndex();
+                const f = app._txFilter;
+                const qNorm = engine.normalizePayee(f.q);
+
+                const txs = allTxs.filter(t => {
+                    const isTransfer = t.type === 'transfer' && t.transferAccountId;
+                    if (f.acc && t.accountId !== f.acc && !(isTransfer && t.transferAccountId === f.acc)) return false;
+                    if (f.month && !t.date?.startsWith(f.month)) return false;
+                    if (f.uncatOnly && (isTransfer || t.categoryId)) return false;
+                    if (qNorm) {
+                        const hay = engine.normalizePayee(`${t.payee} ${idx.accountMap[t.accountId]?.name || ''} ${t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : ''}`);
+                        if (!hay.includes(qNorm)) return false;
+                    }
+                    return true;
+                });
+
                 let catOpts = `<option value="">-- Ingreso a Asignar --</option>`, accOpts = '';
                 store.data.categories.forEach(c => catOpts += `<option value="${c.id}">${escapeHtml(c.name)}</option>`);
                 store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
+                const accFilterOpts = `<option value="">Todas las cuentas</option>` + store.data.accounts.map(a => `<option value="${a.id}" ${a.id === f.acc ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
+                const monthsList = Array.from(new Set(allTxs.map(t => t.date?.substring(0, 7)).filter(Boolean))).sort().reverse();
+                const monthFilterOpts = `<option value="">Todos los meses</option>` + monthsList.map(m => `<option value="${m}" ${m === f.month ? 'selected' : ''}>${m}</option>`).join('');
                 
                 const today = new Date();
                 const currentM = store.data.settings.currentMonth;
@@ -1174,7 +1268,7 @@
                     defaultDate = `${currentM}-01`;
                 }
 
-                let html = `<div class="max-w-6xl mx-auto space-y-6 pb-20">
+                let html = `<div class="max-w-6xl mx-auto space-y-4 pb-20">
                     <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
@@ -1193,12 +1287,26 @@
                             <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
                         </div>
                     </div>
-                    <div class="bg-white rounded-xl shadow-sm border overflow-x-auto"><table class="w-full text-left"><thead class="bg-gray-50 border-b text-xs uppercase text-gray-500"><th class="p-4 w-12"><i class="fa-solid fa-check-double"></i></th><th class="p-4">Fecha</th><th class="p-4">Beneficiario / Categoría</th><th class="p-4 hidden md:table-cell">Cuenta</th><th class="p-4 text-right">Importe</th><th class="p-4 w-12"></th></thead><tbody class="divide-y divide-gray-100 text-sm">`;
+
+                    <!-- Barra de filtros y acciones masivas -->
+                    <div class="bg-white rounded-xl shadow-sm border p-3 flex flex-wrap items-center gap-2 text-xs">
+                        <input type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." onchange="app.setTxFilter('q', this.value)" class="border rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-[140px]">
+                        <select onchange="app.setTxFilter('acc', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${accFilterOpts}</select>
+                        <select onchange="app.setTxFilter('month', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${monthFilterOpts}</select>
+                        <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 cursor-pointer whitespace-nowrap">
+                            <input type="checkbox" ${f.uncatOnly ? 'checked' : ''} onchange="app.setTxFilter('uncatOnly', this.checked)"> Solo sin categoría
+                        </label>
+                        ${(f.q || f.acc || f.month || f.uncatOnly) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                        <button onclick="app.applyRulesToExisting()" class="ml-auto px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
+                    </div>
+                    <div class="text-[11px] text-gray-500 px-1">Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos.</div>
+
+                    <div class="bg-white rounded-xl shadow-sm border overflow-x-auto"><table class="w-full text-left"><thead class="bg-gray-50 border-b text-xs uppercase text-gray-500"><th class="p-4 w-12"><i class="fa-solid fa-check-double"></i></th><th class="p-4">Fecha</th><th class="p-4">Beneficiario / Categoría</th><th class="p-4 hidden md:table-cell">Cuenta</th><th class="p-4 text-right">Importe</th><th class="p-4 w-20 text-center">Acción</th></thead><tbody class="divide-y divide-gray-100 text-sm">`;
                 
                 if(store.data.accounts.length === 0) {
                     html += `<tr><td colspan="6" class="p-8 text-center text-gray-500">Crea una cuenta en 'Cuentas' antes de añadir transacciones.</td></tr>`;
                 } else if (txs.length === 0) {
-                    html += `<tr><td colspan="6" class="p-8 text-center text-gray-400">No hay movimientos registrados todavía. Añade uno arriba o importa un CSV en 'Base de Datos'.</td></tr>`;
+                    html += `<tr><td colspan="6" class="p-8 text-center text-gray-400">No hay movimientos que coincidan con el filtro actual.</td></tr>`;
                 } else {
                     txs.forEach(t => { 
                         const isTransfer = t.type === 'transfer' && t.transferAccountId;
@@ -1210,6 +1318,7 @@
                             ? `<span class="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⇄ ${escapeHtml(accName)} → ${escapeHtml(destName)}</span>`
                             : (cat ? `<span class="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(cat.name)}</span>` : (t.amount > 0 ? `<span class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px]">Ingreso a asignar</span>` : `<span class="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[10px]">Sin categoría</span>`));
                         const authorTag = t.author ? `<span class="text-[10px] text-gray-400">· ${escapeHtml(t.author)}</span>` : '';
+                        const convBtn = isTransfer ? '' : `<button onclick="app.openConvertToTransfer('${t.id}')" class="text-sky-500 hover:text-sky-700 mr-2" title="Convertir a transferencia interna"><i class="fa-solid fa-right-left"></i></button>`;
                         html += `<tr class="hover:bg-gray-50">
                             <td class="p-4 text-center"><input type="checkbox" ${t.cleared ? 'checked' : ''} onchange="app.toggleTx('${t.id}', this.checked)" class="text-emerald-600"></td>
                             <td class="p-4 text-gray-500 whitespace-nowrap">${formatDate(t.date)}</td>
@@ -1222,7 +1331,7 @@
                             </td>
                             <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${isTransfer ? 'Interna' : escapeHtml(accName)}</span></td>
                             <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrency(Math.abs(t.amount)) : formatCurrency(t.amount)}</td>
-                            <td class="p-4 text-center"><button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600"><i class="fa-solid fa-trash-can"></i></button></td>
+                            <td class="p-4 text-center whitespace-nowrap">${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>
                         </tr>`; 
                     });
                 }
@@ -1387,10 +1496,12 @@
             importCSV: () => csvApp.previewFromTextarea()
         };
 
-        // --- SUBMODULE: SMART CSV IMPORTER (DEDUP + AUTO-CATEGORIZATION) ---
+        // --- SUBMODULE: SMART CSV IMPORTER (SABADELL / BBVA / REVOLUT + MAPEO + DEDUP) ---
         const csvApp = {
             _pending: [],
             _targetAcc: '',
+            _rawText: '',
+            _meta: null,
             loadFile: (file) => {
                 if (!file) return;
                 const r = new FileReader();
@@ -1432,92 +1543,246 @@
             },
             parseDate: (raw) => {
                 let d = String(raw || '').trim().replace(/^["']|["']$/g, '');
-                if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-                const m = d.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+                // Soporta timestamps tipo Revolut: "2026-12-15 14:22:01" o ISO "2026-12-15T14:22:01Z"
+                const isoPrefix = d.match(/^(\d{4}-\d{2}-\d{2})/);
+                if (isoPrefix) return isoPrefix[1];
+                const m = d.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
                 if (m) {
                     const yr = m[3].length === 2 ? `20${m[3]}` : m[3];
                     return `${yr}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
                 }
                 return '';
             },
-            parseCSV: (text, targetAcc) => {
-                const lines = String(text || '').trim().split(/\r?\n/).filter(l => l.trim());
-                if (lines.length === 0) return [];
-                const sample = lines[0];
-                const delim = sample.includes('\t') ? '\t' : (sample.includes(';') ? ';' : ',');
+            detectMeta: (text) => {
+                const lines = String(text || '').replace(/^\uFEFF/, '').split(/\r?\n/).filter(l => l.trim());
+                if (lines.length === 0) return null;
+
+                // Detectar fila de cabecera real (salta posibles metadatos iniciales de BBVA/Sabadell)
+                let headerIdx = -1, delim = ';';
+                const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+
+                for (let i = 0; i < Math.min(lines.length, 15); i++) {
+                    const line = lines[i];
+                    const d = line.includes('\t') ? '\t' : (line.includes(';') ? ';' : ',');
+                    const cols = csvApp.splitLine(line, d).map(norm);
+                    if (cols.length < 3) continue;
+                    const hasDate = cols.some(c => c.includes('fecha') || c.includes('date') || c.includes('f. valor') || c.includes('f. operativa'));
+                    const hasText = cols.some(c => c.includes('concepto') || c.includes('description') || c.includes('descripcion') || c.includes('movimiento'));
+                    const hasAmt = cols.some(c => c.includes('importe') || c.includes('amount') || c.includes('cargo') || c.includes('abono'));
+                    if (hasDate && (hasText || hasAmt)) {
+                        headerIdx = i;
+                        delim = d;
+                        break;
+                    }
+                }
+
+                // Fallback sin cabecera (ej. pegado directo "YYYY-MM-DD;Concepto;-45,50")
+                if (headerIdx === -1) {
+                    const sample = lines[0];
+                    delim = sample.includes('\t') ? '\t' : (sample.includes(';') ? ';' : ',');
+                    const sampleCols = csvApp.splitLine(sample, delim);
+                    return {
+                        bank: 'Genérico',
+                        delim,
+                        headerIdx: -1,
+                        headers: sampleCols.map((_, idx) => `Columna ${idx + 1}`),
+                        dataLines: lines,
+                        map: { dateCol: 0, payeeCol: 1, payeeExtraCol: -1, amountCol: 2, creditCol: sampleCols.length >= 4 && !csvApp.parseAmount(sampleCols[2]) ? 3 : -1, stateCol: -1 }
+                    };
+                }
+
+                const rawHeaders = csvApp.splitLine(lines[headerIdx], delim);
+                const nh = rawHeaders.map(norm);
+                const findCol = (preds) => nh.findIndex(h => preds.some(p => p(h)));
+
+                let bank = 'Genérico';
+                const isRevolut = nh.includes('started date') || (nh.includes('product') && nh.includes('description') && nh.includes('amount'));
+                const isBBVA = nh.some(h => h.includes('f. valor') || h === 'f.valor') && nh.some(h => h === 'movimiento' || h === 'divisa' || h === 'observaciones');
+                const isSabadell = nh.some(h => h.includes('f. operativa') || h.includes('fecha operativa')) || (nh.some(h => h.includes('referencia 1')));
+
+                let dateCol = -1, payeeCol = -1, payeeExtraCol = -1, amountCol = -1, creditCol = -1, stateCol = -1;
+
+                if (isRevolut) {
+                    bank = 'Revolut';
+                    dateCol = findCol([h => h === 'completed date', h => h === 'started date', h => h.includes('date'), h => h.includes('fecha')]);
+                    payeeCol = findCol([h => h === 'description', h => h.includes('descripcion'), h => h.includes('concepto')]);
+                    amountCol = findCol([h => h === 'amount', h => h.includes('importe')]);
+                    stateCol = findCol([h => h === 'state', h => h.includes('estado')]);
+                } else if (isBBVA) {
+                    bank = 'BBVA';
+                    dateCol = findCol([h => h === 'fecha', h => h.includes('f. valor'), h => h.includes('fecha')]);
+                    payeeCol = findCol([h => h === 'concepto', h => h.includes('concepto')]);
+                    payeeExtraCol = findCol([h => h === 'movimiento', h => h === 'observaciones']);
+                    amountCol = findCol([h => h === 'importe', h => h.includes('importe')]);
+                } else if (isSabadell) {
+                    bank = 'Sabadell';
+                    dateCol = findCol([h => h.includes('f. operativa'), h => h.includes('fecha operativa'), h => h.includes('fecha')]);
+                    payeeCol = findCol([h => h === 'concepto', h => h.includes('concepto')]);
+                    amountCol = findCol([h => h === 'importe', h => h.includes('importe')]);
+                } else {
+                    dateCol = findCol([h => h === 'fecha', h => h.includes('fecha'), h => h.includes('date')]);
+                    payeeCol = findCol([h => h === 'concepto', h => h.includes('concepto'), h => h.includes('description'), h => h.includes('descripcion')]);
+                    amountCol = findCol([h => h === 'importe', h => h.includes('importe'), h => h.includes('amount'), h => h.includes('cargo')]);
+                    if (nh.some(h => h.includes('cargo')) && nh.some(h => h.includes('abono'))) {
+                        amountCol = findCol([h => h.includes('cargo')]);
+                        creditCol = findCol([h => h.includes('abono')]);
+                    }
+                    stateCol = findCol([h => h === 'state', h => h.includes('estado')]);
+                }
+
+                if (dateCol < 0) dateCol = 0;
+                if (payeeCol < 0) payeeCol = Math.min(1, rawHeaders.length - 1);
+                if (amountCol < 0) amountCol = Math.min(2, rawHeaders.length - 1);
+
+                return {
+                    bank, delim, headerIdx,
+                    headers: rawHeaders.map((h, idx) => h || `Columna ${idx + 1}`),
+                    dataLines: lines.slice(headerIdx + 1),
+                    map: { dateCol, payeeCol, payeeExtraCol, amountCol, creditCol, stateCol }
+                };
+            },
+            parseCSV: (text, targetAcc, customMap = null) => {
+                const meta = csvApp.detectMeta(text);
+                if (!meta) return [];
+                const map = customMap ? { ...meta.map, ...customMap } : meta.map;
                 const existing = engine.getIndex().existingHashes;
                 const seenInBatch = new Set();
                 const rows = [];
 
-                lines.forEach((line, idx) => {
-                    const cols = csvApp.splitLine(line, delim);
+                meta.dataLines.forEach((line, idx) => {
+                    const cols = csvApp.splitLine(line, meta.delim);
                     if (cols.length < 3) return;
-                    const date = csvApp.parseDate(cols[0]);
-                    if (!date) return; // salta cabeceras u otras líneas no numéricas
-                    const payee = cols[1].trim();
+                    const date = csvApp.parseDate(cols[map.dateCol]);
+                    if (!date) return;
+                    let payee = (cols[map.payeeCol] || '').trim();
+                    if (map.payeeExtraCol >= 0 && cols[map.payeeExtraCol]) {
+                        const extra = cols[map.payeeExtraCol].trim();
+                        if (extra && !payee.toLowerCase().includes(extra.toLowerCase())) payee = payee ? `${payee} · ${extra}` : extra;
+                    }
                     if (!payee) return;
-                    let amount = csvApp.parseAmount(cols[2]);
-                    // Soporte opcional para 4 columnas tipo Fecha;Concepto;Cargo;Abono
-                    if ((isNaN(amount) || amount === 0) && cols.length >= 4) {
-                        const debit = csvApp.parseAmount(cols[2]);
-                        const credit = csvApp.parseAmount(cols[3]);
+
+                    let amount = NaN;
+                    if (map.creditCol >= 0) {
+                        const debit = csvApp.parseAmount(cols[map.amountCol]);
+                        const credit = csvApp.parseAmount(cols[map.creditCol]);
                         if (!isNaN(credit) && credit !== 0) amount = Math.abs(credit);
                         else if (!isNaN(debit) && debit !== 0) amount = -Math.abs(debit);
+                    } else {
+                        amount = csvApp.parseAmount(cols[map.amountCol]);
+                        if ((isNaN(amount) || amount === 0) && meta.headerIdx === -1 && cols.length >= 4) {
+                            const credit = csvApp.parseAmount(cols[3]);
+                            const debit = csvApp.parseAmount(cols[2]);
+                            if (!isNaN(credit) && credit !== 0) amount = Math.abs(credit);
+                            else if (!isNaN(debit) && debit !== 0) amount = -Math.abs(debit);
+                        }
                     }
                     if (isNaN(amount) || amount === 0) return;
+
+                    const stateVal = map.stateCol >= 0 ? String(cols[map.stateCol] || '').toUpperCase() : '';
+                    const isSkippedState = stateVal === 'REVERTED' || stateVal === 'DECLINED' || stateVal === 'CANCELLED' || stateVal === 'PENDING';
+
                     const hash = engine.computeTxHash(date, amount, payee, targetAcc);
                     const isDup = existing.has(hash) || seenInBatch.has(hash);
                     seenInBatch.add(hash);
                     const suggestedCat = engine.suggestCategory(payee);
                     rows.push({
                         idx, date, payee, amount, hash,
-                        isDup,
-                        selected: !isDup,
+                        isDup, isSkippedState, stateVal,
+                        selected: !isDup && !isSkippedState,
                         categoryId: suggestedCat || '',
                         autoMatched: !!suggestedCat
                     });
                 });
                 return rows;
             },
-            previewFromTextarea: () => {
-                const text = document.getElementById('csv-area')?.value || '';
+            previewFromTextarea: (customMap = null) => {
+                const text = customMap ? csvApp._rawText : (document.getElementById('csv-area')?.value || '');
                 if (!text.trim()) return ui.showToast("Pega texto o carga un archivo CSV primero", "error");
                 if (store.data.accounts.length === 0) return ui.showToast("Crea al menos una cuenta primero", "error");
-                const targetAcc = document.getElementById('csv-acc')?.value || store.data.accounts[0].id;
-                const rows = csvApp.parseCSV(text, targetAcc);
-                if (rows.length === 0) return ui.showToast("No se encontraron filas válidas (Fecha, Concepto, Importe)", "error");
+                const targetAcc = customMap ? csvApp._targetAcc : (document.getElementById('csv-acc')?.value || store.data.accounts[0].id);
+                const meta = csvApp.detectMeta(text);
+                if (!meta) return ui.showToast("Formato CSV no reconocido", "error");
+                if (customMap) meta.map = { ...meta.map, ...customMap };
+                const rows = csvApp.parseCSV(text, targetAcc, customMap);
+                if (rows.length === 0 && !customMap) return ui.showToast("No se encontraron filas válidas. Revisa el formato.", "error");
 
+                csvApp._rawText = text;
+                csvApp._meta = meta;
                 csvApp._pending = rows;
                 csvApp._targetAcc = targetAcc;
+                csvApp.renderPreviewModal();
+            },
+            remapFromModal: () => {
+                const customMap = {
+                    dateCol: parseInt(document.getElementById('csv-map-date')?.value ?? '0', 10),
+                    payeeCol: parseInt(document.getElementById('csv-map-payee')?.value ?? '1', 10),
+                    amountCol: parseInt(document.getElementById('csv-map-amount')?.value ?? '2', 10),
+                    creditCol: parseInt(document.getElementById('csv-map-credit')?.value ?? '-1', 10)
+                };
+                csvApp.previewFromTextarea(customMap);
+            },
+            setAllSelected: (mode) => {
+                csvApp._pending.forEach((r, i) => {
+                    r.selected = mode === 'new' ? (!r.isDup && !r.isSkippedState) : (mode === 'all');
+                    const el = document.getElementById(`csv-chk-${i}`);
+                    if (el) el.checked = r.selected;
+                });
+            },
+            renderPreviewModal: () => {
+                const rows = csvApp._pending;
+                const meta = csvApp._meta;
                 const dupCount = rows.filter(r => r.isDup).length;
-                const autoCount = rows.filter(r => r.autoMatched && !r.isDup).length;
-                const newCount = rows.length - dupCount;
-                const accName = store.data.accounts.find(a => a.id === targetAcc)?.name || '';
+                const skipCount = rows.filter(r => r.isSkippedState && !r.isDup).length;
+                const autoCount = rows.filter(r => r.autoMatched && !r.isDup && !r.isSkippedState).length;
+                const newCount = rows.length - dupCount - skipCount;
+                const accName = store.data.accounts.find(a => a.id === csvApp._targetAcc)?.name || '';
+
+                const colOpts = (sel, allowNone = false) =>
+                    (allowNone ? `<option value="-1" ${sel === -1 ? 'selected' : ''}>-- Ninguna --</option>` : '') +
+                    meta.headers.map((h, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
 
                 const buildCatOpts = (selected) => `<option value="">Sin categoría</option>` +
                     store.data.categories.map(c => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
 
-                const trs = rows.map((r, i) => `
-                    <tr class="${r.isDup ? 'bg-amber-50/60 text-gray-500' : 'hover:bg-gray-50'}">
-                        <td class="p-2 text-center"><input type="checkbox" id="csv-chk-${i}" ${r.selected ? 'checked' : ''} onchange="csvApp._pending[${i}].selected = this.checked"></td>
-                        <td class="p-2 whitespace-nowrap text-xs">${formatDate(r.date)}</td>
-                        <td class="p-2 text-xs">
-                            <div class="font-medium text-gray-800">${escapeHtml(r.payee)}</div>
-                            ${r.isDup ? `<span class="text-[10px] text-amber-700 font-semibold">⚠ Posible duplicado</span>` : (r.autoMatched ? `<span class="text-[10px] text-emerald-700">✦ Auto-categorizada</span>` : '')}
-                        </td>
-                        <td class="p-2"><select class="border rounded px-1.5 py-1 text-xs w-full" onchange="csvApp._pending[${i}].categoryId = this.value">${buildCatOpts(r.categoryId)}</select></td>
-                        <td class="p-2 text-right whitespace-nowrap text-xs font-semibold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-800'}">${formatCurrency(r.amount)}</td>
-                    </tr>`).join('');
+                const trs = rows.length === 0
+                    ? `<tr><td colspan="5" class="p-4 text-center text-xs text-gray-400">Ninguna fila válida con este mapeo. Ajusta las columnas arriba.</td></tr>`
+                    : rows.map((r, i) => `
+                        <tr class="${r.isDup || r.isSkippedState ? 'bg-amber-50/60 text-gray-500' : 'hover:bg-gray-50'}">
+                            <td class="p-2 text-center"><input type="checkbox" id="csv-chk-${i}" ${r.selected ? 'checked' : ''} onchange="csvApp._pending[${i}].selected = this.checked"></td>
+                            <td class="p-2 whitespace-nowrap text-xs">${formatDate(r.date)}</td>
+                            <td class="p-2 text-xs">
+                                <div class="font-medium text-gray-800">${escapeHtml(r.payee)}</div>
+                                ${r.isDup ? `<span class="text-[10px] text-amber-700 font-semibold">⚠ Posible duplicado</span>` : (r.isSkippedState ? `<span class="text-[10px] text-red-600 font-semibold">⊘ Estado: ${escapeHtml(r.stateVal)}</span>` : (r.autoMatched ? `<span class="text-[10px] text-emerald-700">✦ Auto-categorizada</span>` : ''))}
+                            </td>
+                            <td class="p-2"><select class="border rounded px-1.5 py-1 text-xs w-full" onchange="csvApp._pending[${i}].categoryId = this.value">${buildCatOpts(r.categoryId)}</select></td>
+                            <td class="p-2 text-right whitespace-nowrap text-xs font-semibold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-800'}">${formatCurrency(r.amount)}</td>
+                        </tr>`).join('');
 
                 const body = `
                     <div class="space-y-3">
-                        <div class="flex flex-wrap gap-2 text-xs">
-                            <span class="bg-gray-100 text-gray-700 px-2.5 py-1 rounded-full">Cuenta: <strong>${escapeHtml(accName)}</strong></span>
-                            <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full"><strong>${newCount}</strong> nuevas</span>
-                            <span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full"><strong>${dupCount}</strong> duplicadas (desmarcadas)</span>
-                            ${autoCount > 0 ? `<span class="bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-full"><strong>${autoCount}</strong> auto-categorizadas</span>` : ''}
+                        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="flex flex-wrap gap-1.5">
+                                <span class="bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-full font-semibold">Perfil: ${escapeHtml(meta.bank)}</span>
+                                <span class="bg-gray-100 text-gray-700 px-2.5 py-1 rounded-full">Cuenta: <strong>${escapeHtml(accName)}</strong></span>
+                                <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full"><strong>${newCount}</strong> nuevas</span>
+                                ${dupCount > 0 ? `<span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full"><strong>${dupCount}</strong> dup.</span>` : ''}
+                                ${skipCount > 0 ? `<span class="bg-red-100 text-red-800 px-2.5 py-1 rounded-full"><strong>${skipCount}</strong> omitidas</span>` : ''}
+                                ${autoCount > 0 ? `<span class="bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full"><strong>${autoCount}</strong> auto-cat.</span>` : ''}
+                            </div>
+                            <div class="flex gap-1.5">
+                                <button type="button" onclick="csvApp.setAllSelected('new')" class="px-2 py-1 border rounded text-[11px] hover:bg-gray-50">Solo nuevas</button>
+                                <button type="button" onclick="csvApp.setAllSelected('none')" class="px-2 py-1 border rounded text-[11px] hover:bg-gray-50">Ninguna</button>
+                            </div>
                         </div>
-                        <div class="border rounded-lg overflow-x-auto max-h-[55vh]">
+
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 bg-gray-50 border rounded-lg p-2.5 text-[11px]">
+                            <div><label class="text-gray-500 block mb-0.5">Col. Fecha</label><select id="csv-map-date" onchange="csvApp.remapFromModal()" class="w-full border rounded px-1.5 py-1 bg-white">${colOpts(meta.map.dateCol)}</select></div>
+                            <div><label class="text-gray-500 block mb-0.5">Col. Concepto</label><select id="csv-map-payee" onchange="csvApp.remapFromModal()" class="w-full border rounded px-1.5 py-1 bg-white">${colOpts(meta.map.payeeCol)}</select></div>
+                            <div><label class="text-gray-500 block mb-0.5">Col. Importe / Cargo</label><select id="csv-map-amount" onchange="csvApp.remapFromModal()" class="w-full border rounded px-1.5 py-1 bg-white">${colOpts(meta.map.amountCol)}</select></div>
+                            <div><label class="text-gray-500 block mb-0.5">Col. Abono (opcional)</label><select id="csv-map-credit" onchange="csvApp.remapFromModal()" class="w-full border rounded px-1.5 py-1 bg-white">${colOpts(meta.map.creditCol, true)}</select></div>
+                        </div>
+
+                        <div class="border rounded-lg overflow-x-auto max-h-[48vh]">
                             <table class="w-full text-left">
                                 <thead class="bg-gray-50 border-b text-[11px] uppercase text-gray-500 sticky top-0">
                                     <tr><th class="p-2 w-8"></th><th class="p-2">Fecha</th><th class="p-2">Concepto</th><th class="p-2 w-44">Categoría</th><th class="p-2 text-right">Importe</th></tr>
@@ -1528,8 +1793,8 @@
                     </div>`;
                 const footer = `
                     <button onclick="ui.closeModal()" class="px-4 py-2 bg-white border rounded-lg text-sm">Cancelar</button>
-                    <button onclick="csvApp.commitImport()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Confirmar importación</button>`;
-                ui.showModal('Previsualización de CSV', body, footer, 'max-w-3xl');
+                    <button onclick="csvApp.commitImport()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Confirmar importación (${rows.filter(r => r.selected).length})</button>`;
+                ui.showModal('Previsualización y Mapeo CSV', body, footer, 'max-w-4xl');
             },
             commitImport: async () => {
                 const chosen = csvApp._pending.filter(r => r.selected);
@@ -1545,6 +1810,7 @@
                     });
                 });
                 csvApp._pending = [];
+                csvApp._rawText = '';
                 ui.closeModal();
                 store.save();
                 app.render();
@@ -2125,8 +2391,8 @@
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-right-left text-sky-600 mr-1.5"></i>2. Transacciones y Transferencias</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
-                                        <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. Ajusta ambos saldos <strong>sin inflar ni ingresos ni gastos</strong> en los informes ni en la Edad del Dinero.</li>
-                                        <li>La casilla izquierda marca cada movimiento como <strong>conciliado</strong> (verificado con el banco).</li>
+                                        <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
+                                        <li><strong>Filtros y reglas en lote:</strong> busca por concepto, cuenta, mes o <em>Solo sin categoría</em>, y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -2164,11 +2430,12 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2 md:col-span-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>7. Base de Datos y CSV Inteligente</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>7. Base de Datos y CSV Inteligente (Sabadell / BBVA / Revolut)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Sube un archivo <code>.csv</code> o pega el texto del banco (admite <code>;</code>, tabulador o <code>,</code>, importes como <code>1.234,56</code> y columnas separadas <em>Cargo/Abono</em>).</li>
-                                        <li>En la <strong>previsualización</strong>, las filas repetidas aparecen en ámbar y <strong>desmarcadas automáticamente</strong> para evitar duplicados. Puedes corregir categorías antes de confirmar.</li>
-                                        <li>Antes de cada importación masiva se guarda una <strong>copia previa local cifrada</strong> por si necesitas deshacer con un clic. También tienes el <strong>Historial de Revisiones</strong> y copia de seguridad en JSON.</li>
+                                        <li>Detecta automáticamente cabeceras de <strong>BBVA</strong>, <strong>Sabadell</strong> y <strong>Revolut</strong> (incluso saltando líneas de resumen iniciales y omitiendo movimientos <em>PENDING / REVERTED / DECLINED</em> en Revolut).</li>
+                                        <li>En la <strong>previsualización</strong> puedes ajustar manualmente las columnas (<em>Fecha, Concepto, Importe/Cargo, Abono</em>), usar <strong>Solo nuevas</strong> y corregir categorías antes de confirmar. Las filas repetidas quedan desmarcadas automáticamente.</li>
+                                        <li><strong>Consejo para carga anual:</strong> añade primero un movimiento de <em>Saldo inicial</em> por cuenta (a fecha <code>2025-12-31</code> o <code>2026-01-01</code>) para que el saldo registrado cuadre con el banco.</li>
+                                        <li>Antes de cada importación masiva se guarda una <strong>copia previa local cifrada</strong> por si necesitas revertir en un clic.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -2214,7 +2481,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.2</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.3</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -2222,7 +2489,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.2)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.3)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
