@@ -27,11 +27,36 @@
         body.hide-balances canvas { filter: blur(6px); pointer-events: none; transition: filter 0.2s ease; }
         body.hide-balances .privacy-mask { filter: blur(5px); user-select: none; }
 
+        /* Barras superiores fijas al hacer scroll dentro de #main-content */
+        .sticky-bar {
+            position: sticky;
+            top: -1rem;
+            z-index: 20;
+            background-color: #f3f4f6;
+            margin: -1rem -1rem 0.25rem -1rem;
+            padding: 0.75rem 1rem 0.5rem 1rem;
+        }
+        @media (min-width: 640px) {
+            .sticky-bar {
+                top: -1.5rem;
+                margin: -1.5rem -1.5rem 0.25rem -1.5rem;
+                padding: 1rem 1.5rem 0.5rem 1.5rem;
+            }
+        }
+        @media (min-width: 1024px) {
+            .sticky-bar {
+                top: -2rem;
+                margin: -2rem -2rem 0.25rem -2rem;
+                padding: 1rem 2rem 0.5rem 2rem;
+            }
+        }
+
         /* Impresión / PDF limpio para Informes */
         @media print {
             body { height: auto !important; overflow: visible !important; background: #ffffff !important; }
             header, #toast-container, #modal-overlay, .no-print { display: none !important; }
             #main-content { overflow: visible !important; padding: 0 !important; }
+            .sticky-bar { position: static !important; margin: 0 !important; padding: 0 !important; background: transparent !important; }
             .print-break-avoid { break-inside: avoid; page-break-inside: avoid; }
             .print-card { box-shadow: none !important; border: 1px solid #d1d5db !important; }
         }
@@ -215,7 +240,32 @@
                 content.innerHTML = `<div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50 sticky top-0 z-10 shrink-0"><h3 class="text-lg font-semibold text-gray-800">${escapeHtml(title)}</h3><button onclick="ui.closeModal()" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark text-xl"></i></button></div><div class="p-6 flex-1 overflow-y-auto">${bodyHtml}</div>${footerHtml ? `<div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end items-center gap-3 sticky bottom-0 shrink-0">${footerHtml}</div>` : ''}`;
                 document.getElementById('modal-overlay').classList.remove('hidden');
             },
-            closeModal: () => document.getElementById('modal-overlay').classList.add('hidden')
+            closeModal: () => document.getElementById('modal-overlay').classList.add('hidden'),
+            _getCollapsedMap: () => {
+                try { return JSON.parse(localStorage.getItem('zb_collapsed_sections') || '{}') || {}; } catch { return {}; }
+            },
+            _setCollapsedMap: (map) => {
+                try { localStorage.setItem('zb_collapsed_sections', JSON.stringify(map)); } catch {}
+            },
+            isCollapsed: (key, defaultVal = false) => {
+                const map = ui._getCollapsedMap();
+                return Object.prototype.hasOwnProperty.call(map, key) ? !!map[key] : defaultVal;
+            },
+            setCollapsed: (key, val) => {
+                const map = ui._getCollapsedMap();
+                map[key] = !!val;
+                ui._setCollapsedMap(map);
+            },
+            toggleCollapse: (key, defaultVal = false) => {
+                ui.setCollapsed(key, !ui.isCollapsed(key, defaultVal));
+                app.render();
+            },
+            setManyCollapsed: (keys, val) => {
+                const map = ui._getCollapsedMap();
+                keys.forEach(k => { map[k] = !!val; });
+                ui._setCollapsedMap(map);
+                app.render();
+            }
         };
 
         // --- ENCRIPTACIÓN AES-GCM (con caché de clave en memoria y chunking seguro) ---
@@ -1133,23 +1183,32 @@
                 const tba = engine.getToBeAssigned(month);
                 const realCash = roundMoney(tba - expected);
                 
+                const nonEmptyGroups = store.data.categoryGroups.filter(g => store.data.categories.some(c => c.groupId === g.id));
+                const grpKeys = nonEmptyGroups.map(g => `budget_grp_${g.id}`);
+                const allBudgetCollapsed = nonEmptyGroups.length > 0 && grpKeys.every(k => ui.isCollapsed(k));
+                const toggleAllBtn = nonEmptyGroups.length > 1
+                    ? `<button type="button" onclick="ui.setManyCollapsed(${escapeHtml(JSON.stringify(grpKeys))}, ${!allBudgetCollapsed})" class="text-[11px] font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-lg transition-colors flex items-center gap-1 normal-case"><i class="fa-solid ${allBudgetCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'} text-[9px]"></i>${allBudgetCollapsed ? 'Expandir' : 'Compactar'}</button>`
+                    : '';
+
                 let html = `<div class="max-w-5xl mx-auto space-y-6 pb-20">
-                    <div class="${tba >= 0 ? 'bg-emerald-600' : 'bg-red-600'} text-white rounded-xl shadow-lg p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
-                        <div class="flex-1 w-full">
-                            <h2 class="text-emerald-100 text-sm font-semibold uppercase tracking-widest mb-2">Disponible para Asignar</h2>
-                            <div class="flex flex-col md:flex-row items-start md:items-end gap-3 md:gap-4 w-full">
-                                <div class="text-4xl md:text-5xl font-bold tracking-tight">${formatCurrency(tba)}</div>
-                                <div class="text-sm bg-black/15 px-3 py-1.5 rounded-lg flex items-center gap-2 w-full md:w-auto mt-2 md:mt-0 mb-1">
-                                    <span>Real: <span class="font-bold">${formatCurrency(realCash)}</span></span>
-                                    <span class="text-emerald-200 border-l border-emerald-400/30 pl-2">Previsto (Ej. Nómina):</span>
-                                    <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" onchange="app.updateExpectedIncome('${month}', this.value)" class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-emerald-100/50 font-bold">
+                    <div class="sticky-bar">
+                        <div class="${tba >= 0 ? 'bg-emerald-600' : 'bg-red-600'} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                            <div class="flex-1 w-full">
+                                <h2 class="text-emerald-100 text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar</h2>
+                                <div class="flex flex-col md:flex-row items-start md:items-end gap-3 md:gap-4 w-full">
+                                    <div class="text-3xl md:text-5xl font-bold tracking-tight">${formatCurrency(tba)}</div>
+                                    <div class="text-sm bg-black/15 px-3 py-1.5 rounded-lg flex items-center gap-2 w-full md:w-auto mt-1 md:mt-0 mb-0.5">
+                                        <span>Real: <span class="font-bold">${formatCurrency(realCash)}</span></span>
+                                        <span class="text-emerald-200 border-l border-emerald-400/30 pl-2">Previsto (Ej. Nómina):</span>
+                                        <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" onchange="app.updateExpectedIncome('${month}', this.value)" class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-emerald-100/50 font-bold">
+                                    </div>
                                 </div>
                             </div>
+                            <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 shrink-0 transition-colors w-full sm:w-auto justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
                         </div>
-                        <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 shrink-0 transition-colors w-full sm:w-auto justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
                     </div>
                     
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold">Categoría</th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
                 
                 if(store.data.categoryGroups.length === 0) {
                     html += `<tr><td colspan="4" class="p-8 text-center text-gray-500">No hay categorías configuradas. Ve a "Ajustes y Categorías" para crear tu presupuesto.</td></tr>`;
@@ -1158,7 +1217,24 @@
                 store.data.categoryGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
                     if(cats.length === 0) return;
-                    html += `<tr class="bg-gray-50/50"><td colspan="4" class="p-3 pl-4 text-xs font-bold text-gray-700 uppercase">${escapeHtml(g.name)}</td></tr>`;
+                    const gKey = `budget_grp_${g.id}`;
+                    const isCollapsed = ui.isCollapsed(gKey);
+                    const gAssigned = roundMoney(cats.reduce((s, c) => s + (store.data.allocations[month]?.[c.id] || 0), 0));
+                    const gAct = roundMoney(cats.reduce((s, c) => s + engine.getActivity(c.id, month), 0));
+                    const gDisp = roundMoney(cats.reduce((s, c) => s + engine.getCategoryAvailable(c.id, month), 0));
+                    html += `<tr class="bg-gray-50/70 hover:bg-gray-100/80 cursor-pointer transition-colors" onclick="ui.toggleCollapse('${gKey}')">
+                        <td class="p-3 pl-4 text-xs font-bold text-gray-700 uppercase">
+                            <span class="inline-flex items-center gap-2">
+                                <i class="fa-solid fa-chevron-${isCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i>
+                                ${escapeHtml(g.name)}
+                                <span class="text-[10px] font-normal text-gray-400">(${cats.length})</span>
+                            </span>
+                        </td>
+                        <td class="p-3 pr-4 text-right text-xs font-semibold text-gray-600">${formatCurrency(gAssigned)}</td>
+                        <td class="p-3 pr-4 text-right text-xs text-gray-500 hidden md:table-cell">${formatCurrency(gAct)}</td>
+                        <td class="p-3 pr-4 text-right text-xs font-bold ${gDisp < 0 ? 'text-red-600' : (gDisp > 0 ? 'text-emerald-700' : 'text-gray-500')}">${formatCurrency(gDisp)}</td>
+                    </tr>`;
+                    if (isCollapsed) return;
                     cats.forEach(c => {
                         const assigned = store.data.allocations[month]?.[c.id] || 0;
                         const act = engine.getActivity(c.id, month);
@@ -1211,13 +1287,15 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', month: '__current__', uncatOnly: false },
+            _txFilter: { q: '', acc: '', cat: '', month: '__current__', uncatOnly: false },
             setTxFilter: (key, val) => {
                 app._txFilter[key] = val;
+                if (key === 'cat' && val && val !== '__uncat__') app._txFilter.uncatOnly = false;
+                if (key === 'uncatOnly' && val) app._txFilter.cat = '';
                 app.renderAdminTransactions();
             },
             clearTxFilter: () => {
-                app._txFilter = { q: '', acc: '', month: '__current__', uncatOnly: false };
+                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', uncatOnly: false };
                 app.renderAdminTransactions();
             },
             applyRulesToExisting: () => {
@@ -1478,6 +1556,12 @@
                     if (f.acc && t.accountId !== f.acc && !(isTransfer && t.transferAccountId === f.acc)) return false;
                     if (activeMonthFilter && !t.date?.startsWith(activeMonthFilter)) return false;
                     if (f.uncatOnly && (isTransfer || t.categoryId)) return false;
+                    if (f.cat) {
+                        if (f.cat === '__transfer__') { if (!isTransfer) return false; }
+                        else if (f.cat === '__uncat__') { if (isTransfer || t.categoryId) return false; }
+                        else if (f.cat === '__income_unassigned__') { if (isTransfer || t.categoryId || !(Number(t.amount) > 0)) return false; }
+                        else if (isTransfer || t.categoryId !== f.cat) return false;
+                    }
                     if (qNorm) {
                         const hay = engine.normalizePayee(`${t.payee} ${idx.accountMap[t.accountId]?.name || ''} ${t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : ''}`);
                         if (!hay.includes(qNorm)) return false;
@@ -1494,6 +1578,17 @@
                 store.data.categories.forEach(c => catOpts += `<option value="${c.id}">${escapeHtml(c.name)}</option>`);
                 store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
                 const accFilterOpts = `<option value="">Todas las cuentas</option>` + store.data.accounts.map(a => `<option value="${a.id}" ${a.id === f.acc ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
+                const catFilterGroups = store.data.categoryGroups.map(g => {
+                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
+                    if (!gCats.length) return '';
+                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}" ${c.id === f.cat ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
+                }).join('');
+                const catFilterOpts =
+                    `<option value="">Todas las categorías</option>` +
+                    `<option value="__uncat__" ${f.cat === '__uncat__' ? 'selected' : ''}>Sin categoría</option>` +
+                    `<option value="__income_unassigned__" ${f.cat === '__income_unassigned__' ? 'selected' : ''}>Ingreso a asignar</option>` +
+                    `<option value="__transfer__" ${f.cat === '__transfer__' ? 'selected' : ''}>⇄ Transferencia interna</option>` +
+                    catFilterGroups;
                 const monthsList = Array.from(new Set(allTxs.map(t => t.date?.substring(0, 7)).filter(Boolean))).sort().reverse();
                 const monthFilterOpts =
                     `<option value="__current__" ${f.month === '__current__' ? 'selected' : ''}>Mes activo (${currentM})</option>` +
@@ -1523,41 +1618,55 @@
                         <button type="button" onclick="app.bulkClearSelectionAndRender()" class="ml-auto px-2 py-1 text-gray-500 hover:text-gray-800" title="Cancelar selección"><i class="fa-solid fa-xmark"></i></button>
                     </div>` : '';
 
+                const txFormCollapsed = ui.isCollapsed('tx_form');
                 let html = `<div class="max-w-6xl mx-auto space-y-4 pb-20">
-                    <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
-                                <button type="button" id="tx-mode-std" onclick="app.setTxFormMode('standard')" class="px-3 py-1 rounded-md bg-white text-emerald-700 shadow-sm">Movimiento</button>
-                                <button type="button" id="tx-mode-trf" onclick="app.setTxFormMode('transfer')" class="px-3 py-1 rounded-md text-gray-600 hover:text-gray-800">⇄ Transferencia interna</button>
-                            </div>
-                            <span id="tx-rule-hint" class="text-[11px] text-emerald-700 hidden"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Regla aplicada automáticamente</span>
+                    <div class="sticky-bar space-y-2.5">
+                        <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                            <button type="button" onclick="ui.toggleCollapse('tx_form')" class="w-full text-left px-4 py-2.5 bg-gray-50 hover:bg-gray-100/80 ${txFormCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                <span class="text-xs font-bold uppercase tracking-wide text-gray-700 flex items-center gap-2">
+                                    <i class="fa-solid fa-chevron-${txFormCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i>
+                                    <i class="fa-solid fa-plus text-emerald-600"></i>Nuevo movimiento / transferencia
+                                </span>
+                                <span class="text-[11px] text-gray-400 font-normal">${txFormCollapsed ? 'Mostrar formulario' : 'Compactar'}</span>
+                            </button>
+                            ${txFormCollapsed ? '' : `
+                            <div class="p-4 space-y-3">
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
+                                        <button type="button" id="tx-mode-std" onclick="app.setTxFormMode('standard')" class="px-3 py-1 rounded-md bg-white text-emerald-700 shadow-sm">Movimiento</button>
+                                        <button type="button" id="tx-mode-trf" onclick="app.setTxFormMode('transfer')" class="px-3 py-1 rounded-md text-gray-600 hover:text-gray-800">⇄ Transferencia interna</button>
+                                    </div>
+                                    <span id="tx-rule-hint" class="text-[11px] text-emerald-700 hidden"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Regla aplicada automáticamente</span>
+                                </div>
+                                <input type="hidden" id="tx-type" value="standard">
+                                <div class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+                                    <div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="tx-date" value="${defaultDate}" class="w-full border p-2 rounded-lg text-sm"></div>
+                                    <div class="md:col-span-2"><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="tx-payee" oninput="app.onPayeeInput(this.value)" placeholder="Ej. Mercadona, Nómina, Traspaso Ahorro..." class="w-full border p-2 rounded-lg text-sm"></div>
+                                    <div id="tx-cat-wrap"><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="tx-cat" class="w-full border p-2 rounded-lg text-sm">${catOpts}</select></div>
+                                    <div id="tx-dest-wrap" class="hidden"><label class="block text-xs text-gray-500 mb-1">Cuenta destino</label><select id="tx-dest-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
+                                    <div><label id="tx-acc-label" class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
+                                    <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
+                                </div>
+                            </div>`}
                         </div>
-                        <input type="hidden" id="tx-type" value="standard">
-                        <div class="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
-                            <div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="tx-date" value="${defaultDate}" class="w-full border p-2 rounded-lg text-sm"></div>
-                            <div class="md:col-span-2"><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="tx-payee" oninput="app.onPayeeInput(this.value)" placeholder="Ej. Mercadona, Nómina, Traspaso Ahorro..." class="w-full border p-2 rounded-lg text-sm"></div>
-                            <div id="tx-cat-wrap"><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="tx-cat" class="w-full border p-2 rounded-lg text-sm">${catOpts}</select></div>
-                            <div id="tx-dest-wrap" class="hidden"><label class="block text-xs text-gray-500 mb-1">Cuenta destino</label><select id="tx-dest-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
-                            <div><label id="tx-acc-label" class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
-                            <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
-                        </div>
-                    </div>
 
-                    <!-- Barra de filtros y acciones masivas -->
-                    <div class="bg-white rounded-xl shadow-sm border p-3 flex flex-wrap items-center gap-2 text-xs">
-                        <input type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." onchange="app.setTxFilter('q', this.value)" class="border rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-[140px]">
-                        <select onchange="app.setTxFilter('acc', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${accFilterOpts}</select>
-                        <select onchange="app.setTxFilter('month', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${monthFilterOpts}</select>
-                        <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 cursor-pointer whitespace-nowrap">
-                            <input type="checkbox" ${f.uncatOnly ? 'checked' : ''} onchange="app.setTxFilter('uncatOnly', this.checked)"> Solo sin categoría
-                        </label>
-                        ${(f.q || f.acc || f.month !== '__current__' || f.uncatOnly) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
-                        <button onclick="app.applyRulesToExisting()" class="ml-auto px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
-                    </div>
-                    ${bulkBar}
-                    <div class="flex flex-wrap items-center justify-between text-[11px] text-gray-500 px-1 gap-2">
-                        <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos.</span>
-                        ${txs.length > 0 ? `<button type="button" onclick="app.toggleSelectAllTx(${!allVisibleSelected})" class="text-indigo-600 hover:text-indigo-800 font-semibold">${allVisibleSelected ? 'Desmarcar todas' : 'Seleccionar todas (' + txs.length + ')'}</button>` : ''}
+                        <!-- Barra de filtros y acciones masivas -->
+                        <div class="bg-white rounded-xl shadow-sm border p-3 flex flex-wrap items-center gap-2 text-xs">
+                            <input type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." onchange="app.setTxFilter('q', this.value)" class="border rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-[140px]">
+                            <select onchange="app.setTxFilter('acc', this.value)" class="border rounded-lg px-2 py-1.5 text-xs max-w-[180px]">${accFilterOpts}</select>
+                            <select onchange="app.setTxFilter('cat', this.value)" class="border rounded-lg px-2 py-1.5 text-xs max-w-[200px]">${catFilterOpts}</select>
+                            <select onchange="app.setTxFilter('month', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${monthFilterOpts}</select>
+                            <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 cursor-pointer whitespace-nowrap">
+                                <input type="checkbox" ${f.uncatOnly ? 'checked' : ''} onchange="app.setTxFilter('uncatOnly', this.checked)"> Solo sin cat.
+                            </label>
+                            ${(f.q || f.acc || f.cat || f.month !== '__current__' || f.uncatOnly) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                            <button onclick="app.applyRulesToExisting()" class="ml-auto px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
+                        </div>
+                        ${bulkBar}
+                        <div class="flex flex-wrap items-center justify-between text-[11px] text-gray-500 px-1 gap-2">
+                            <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos.</span>
+                            ${txs.length > 0 ? `<button type="button" onclick="app.toggleSelectAllTx(${!allVisibleSelected})" class="text-indigo-600 hover:text-indigo-800 font-semibold">${allVisibleSelected ? 'Desmarcar todas' : 'Seleccionar todas (' + txs.length + ')'}</button>` : ''}
+                        </div>
                     </div>
 
                     <div class="bg-white rounded-xl shadow-sm border overflow-x-auto"><table class="w-full text-left"><thead class="bg-gray-50 border-b text-xs uppercase text-gray-500"><th class="p-3 w-10 text-center"><input type="checkbox" ${allVisibleSelected ? 'checked' : ''} onchange="app.toggleSelectAllTx(this.checked)" title="Seleccionar todas las visibles" class="text-indigo-600"></th><th class="p-3 w-10 text-center" title="Conciliado"><i class="fa-solid fa-check-double"></i></th><th class="p-4">Fecha</th><th class="p-4">Beneficiario / Categoría</th><th class="p-4 hidden md:table-cell">Cuenta</th><th class="p-4 text-right">Importe</th><th class="p-4 w-24 text-center">Acción</th></thead><tbody class="divide-y divide-gray-100 text-sm">`;
@@ -1676,36 +1785,39 @@
             toggleTx: (id, c) => { const t = store.data.transactions.find(x => x.id === id); if(t) { t.cleared = c; if(c) store.data.settings.lastReconciled = getTodayLocalISO(); store.save(); } },
             // --- ADMIN ACCOUNTS ---
             renderAdminAccounts: () => {
-                let html = `<div class="max-w-4xl mx-auto space-y-6 pb-20">
-                    <div class="flex justify-between items-center">
-                        <h2 class="text-lg font-bold text-gray-800">Cuentas Operativas y Deuda</h2>
-                        <button onclick="settingsApp.openAccountModal()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm"><i class="fa-solid fa-plus mr-2"></i>Nueva Cuenta</button>
-                    </div>
-                    <div class="bg-white rounded-xl shadow-sm border overflow-hidden"><div class="divide-y divide-gray-100">`;
-                
+                const accCollapsed = ui.isCollapsed('admin_accounts');
                 let liq = 0, debt = 0;
                 const typeLabels = { checking: 'Corriente', saving: 'Ahorro', cash: 'Efectivo', credit: 'Tarjeta de Crédito' };
-                
-                store.data.accounts.forEach(a => {
+                const accRows = store.data.accounts.map(a => {
                     const b = engine.getAccountBalance(a.id); 
                     if (a.type === 'credit') { debt += b; } else { liq += b; }
                     const typeLabel = typeLabels[a.type] || 'Otra';
-                    html += `<div class="p-5 flex justify-between items-center group"><div><div class="font-medium">${escapeHtml(a.name)}</div><div class="text-xs text-gray-500">${typeLabel}</div></div><div class="flex items-center gap-4"><div class="text-xl font-bold ${b < 0 && a.type === 'credit' ? 'text-red-600' : ''}">${formatCurrency(b)}</div><button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
-                });
-                
+                    return `<div class="p-5 flex justify-between items-center group hover:bg-gray-50 transition-colors"><div><div class="font-medium">${escapeHtml(a.name)}</div><div class="text-xs text-gray-500">${typeLabel}</div></div><div class="flex items-center gap-4"><div class="text-xl font-bold ${b < 0 && a.type === 'credit' ? 'text-red-600' : ''}">${formatCurrency(b)}</div><button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
+                }).join('');
                 const patrimonioNeto = roundMoney(liq + debt);
-                
-                document.getElementById('main-content').innerHTML = html + `
-                    <div class="p-5 bg-gray-50 border-t border-gray-200 flex flex-col md:flex-row justify-between items-center gap-4 font-bold">
-                        <div class="flex gap-6 text-sm">
-                            <div class="text-gray-600 uppercase">Liquidez: <span class="text-emerald-600">${formatCurrency(liq)}</span></div>
-                            <div class="text-gray-600 uppercase">Deuda: <span class="text-red-600">${formatCurrency(debt)}</span></div>
+
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto space-y-6 pb-20">
+                    <div class="sticky-bar">
+                        <div class="flex justify-between items-center">
+                            <h2 class="text-lg font-bold text-gray-800">Cuentas Operativas y Deuda</h2>
+                            <button onclick="settingsApp.openAccountModal()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm"><i class="fa-solid fa-plus mr-2"></i>Nueva Cuenta</button>
                         </div>
-                        <div class="flex items-center gap-3 text-gray-800 uppercase text-sm">
-                            Patrimonio Neto 
-                            <div class="text-2xl ${patrimonioNeto >= 0 ? 'text-emerald-600' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</div>
-                        </div>
-                    </div></div></div>`;
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                        <button type="button" onclick="ui.toggleCollapse('admin_accounts')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-5 py-3.5 ${accCollapsed ? '' : 'border-b border-gray-200'} flex flex-wrap items-center justify-between gap-3 transition-colors">
+                            <div class="flex items-center gap-2 text-sm font-bold text-gray-700 uppercase tracking-wide">
+                                <i class="fa-solid fa-chevron-${accCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i>
+                                <span>Listado de cuentas</span>
+                                <span class="text-xs font-normal text-gray-400">(${store.data.accounts.length})</span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-4 text-xs font-bold">
+                                <span class="text-gray-600 uppercase">Liquidez: <span class="text-emerald-600">${formatCurrency(liq)}</span></span>
+                                <span class="text-gray-600 uppercase">Deuda: <span class="text-red-600">${formatCurrency(debt)}</span></span>
+                                <span class="text-gray-800 uppercase bg-white border border-gray-200 px-2.5 py-0.5 rounded-full">Patrimonio: <span class="${patrimonioNeto >= 0 ? 'text-emerald-600' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</span></span>
+                            </div>
+                        </button>
+                        ${accCollapsed ? '' : `<div class="divide-y divide-gray-100">${accRows || '<div class="p-6 text-sm text-gray-400 italic text-center">No hay cuentas todavía.</div>'}</div>`}
+                    </div></div>`;
             },
             // --- ADMIN DATA ---
             renderAdminData: () => {
@@ -1713,7 +1825,11 @@
                 const hasPrev = store.hasPrevBackup();
                 const prevTs = hasPrev ? parseInt(localStorage.getItem('zenbudget_backup_prev_ts') || '0', 10) : 0;
                 const prevLabel = prevTs ? new Date(prevTs).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '';
-                const reviews = [...(store.data.reviews || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 8);
+                const allReviews = [...(store.data.reviews || [])].sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+                const reviews = allReviews.slice(0, 8);
+                const dbCollapsed = ui.isCollapsed('data_db');
+                const csvCollapsed = ui.isCollapsed('data_csv');
+                const revCollapsed = ui.isCollapsed('data_reviews');
                 const reviewRows = reviews.length === 0
                     ? `<div class="text-sm text-gray-400 italic py-2">Aún no hay revisiones registradas. Usa "Iniciar Revisión" en la barra superior.</div>`
                     : reviews.map(r => `
@@ -1730,35 +1846,51 @@
 
                 document.getElementById('main-content').innerHTML = `
                     <div class="max-w-5xl mx-auto space-y-6 pb-20">
-                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            <div class="bg-white rounded-xl shadow-sm border p-6 space-y-3">
-                                <h3 class="text-lg font-bold">Base de Datos</h3>
-                                <p class="text-sm text-gray-500">Backup JSON desencriptado y recuperación rápida antes de importaciones.</p>
-                                <button onclick="store.exportJSON()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-lg text-sm font-medium">Exportar JSON (Plano)</button>
-                                <input type="file" id="json-in" class="hidden" accept=".json" onchange="const f=event.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=e=>store.importJSON(e.target.result); r.readAsText(f);">
-                                <button onclick="document.getElementById('json-in').click()" class="w-full border hover:bg-gray-50 py-2.5 rounded-lg text-sm font-medium">Importar JSON</button>
-                                ${hasPrev ? `<button onclick="store.restorePrevBackup()" class="w-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Restaurar copia previa (${escapeHtml(prevLabel)})</button>` : ''}
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+                            <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                                <button type="button" onclick="ui.toggleCollapse('data_db')" class="w-full text-left px-5 py-3.5 bg-gray-50 hover:bg-gray-100/80 ${dbCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                    <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wide flex items-center gap-2"><i class="fa-solid fa-chevron-${dbCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i>Base de Datos</h3>
+                                    <span class="text-[11px] text-gray-400">${dbCollapsed ? 'Mostrar' : 'Compactar'}</span>
+                                </button>
+                                ${dbCollapsed ? '' : `
+                                <div class="p-5 space-y-3">
+                                    <p class="text-sm text-gray-500">Backup JSON desencriptado y recuperación rápida antes de importaciones.</p>
+                                    <button onclick="store.exportJSON()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-lg text-sm font-medium">Exportar JSON (Plano)</button>
+                                    <input type="file" id="json-in" class="hidden" accept=".json" onchange="const f=event.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=e=>store.importJSON(e.target.result); r.readAsText(f);">
+                                    <button onclick="document.getElementById('json-in').click()" class="w-full border hover:bg-gray-50 py-2.5 rounded-lg text-sm font-medium">Importar JSON</button>
+                                    ${hasPrev ? `<button onclick="store.restorePrevBackup()" class="w-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Restaurar copia previa (${escapeHtml(prevLabel)})</button>` : ''}
+                                </div>`}
                             </div>
-                            <div class="bg-white rounded-xl shadow-sm border p-6">
-                                <h3 class="text-lg font-bold mb-1">Importar Extracto (CSV / XLS / XLSX)</h3>
-                                <p class="text-xs text-gray-500 mb-3">Sube directamente el archivo de Sabadell (.xls), BBVA (.xlsx) o Revolut (.csv). Procesamiento 100% local.</p>
-                                <label class="block text-xs text-gray-500 mb-1">Cuenta destino</label>
-                                <select id="csv-acc" class="w-full border rounded-lg p-2 text-sm mb-3">${accOpts || '<option value="">Crea una cuenta primero</option>'}</select>
-                                <input type="file" id="csv-file" class="hidden" accept=".csv,.txt,.tsv,.xls,.xlsx" onchange="csvApp.loadFile(event.target.files[0])">
-                                <div class="flex gap-2 mb-2">
-                                    <button onclick="document.getElementById('csv-file').click()" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium"><i class="fa-solid fa-file-excel text-emerald-600 mr-1"></i>Cargar .csv / .xls / .xlsx</button>
-                                    <span class="text-[11px] text-gray-400 self-center">o pega el texto abajo</span>
-                                </div>
-                                <textarea id="csv-area" rows="4" class="w-full border rounded-lg p-3 text-xs mb-3 font-mono" placeholder="Fecha;Concepto;Importe (o Cargo;Abono)&#10;2026-12-20;MERCADONA;-45,50"></textarea>
-                                <button onclick="app.importCSV()" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-2.5 rounded-lg text-sm font-medium"><i class="fa-solid fa-magnifying-glass mr-1"></i>Previsualizar y deduplicar</button>
+                            <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                                <button type="button" onclick="ui.toggleCollapse('data_csv')" class="w-full text-left px-5 py-3.5 bg-gray-50 hover:bg-gray-100/80 ${csvCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                    <h3 class="text-sm font-bold text-gray-800 uppercase tracking-wide flex items-center gap-2"><i class="fa-solid fa-chevron-${csvCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i>Importar Extracto</h3>
+                                    <span class="text-[11px] text-gray-400">${csvCollapsed ? 'Mostrar' : 'CSV / XLS / XLSX'}</span>
+                                </button>
+                                ${csvCollapsed ? '' : `
+                                <div class="p-5">
+                                    <p class="text-xs text-gray-500 mb-3">Sube directamente el archivo de Sabadell (.xls), BBVA (.xlsx) o Revolut (.csv). Procesamiento 100% local.</p>
+                                    <label class="block text-xs text-gray-500 mb-1">Cuenta destino</label>
+                                    <select id="csv-acc" class="w-full border rounded-lg p-2 text-sm mb-3">${accOpts || '<option value="">Crea una cuenta primero</option>'}</select>
+                                    <input type="file" id="csv-file" class="hidden" accept=".csv,.txt,.tsv,.xls,.xlsx" onchange="csvApp.loadFile(event.target.files[0])">
+                                    <div class="flex gap-2 mb-2">
+                                        <button onclick="document.getElementById('csv-file').click()" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium"><i class="fa-solid fa-file-excel text-emerald-600 mr-1"></i>Cargar .csv / .xls / .xlsx</button>
+                                        <span class="text-[11px] text-gray-400 self-center">o pega el texto abajo</span>
+                                    </div>
+                                    <textarea id="csv-area" rows="4" class="w-full border rounded-lg p-3 text-xs mb-3 font-mono" placeholder="Fecha;Concepto;Importe (o Cargo;Abono)&#10;2026-12-20;MERCADONA;-45,50"></textarea>
+                                    <button onclick="app.importCSV()" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-2.5 rounded-lg text-sm font-medium"><i class="fa-solid fa-magnifying-glass mr-1"></i>Previsualizar y deduplicar</button>
+                                </div>`}
                             </div>
                         </div>
-                        <div class="bg-white rounded-xl shadow-sm border p-6">
-                            <div class="flex justify-between items-center mb-3">
-                                <h3 class="text-base font-bold text-gray-800"><i class="fa-solid fa-clock-rotate-left text-indigo-500 mr-2"></i>Historial de Revisiones</h3>
+                        <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                            <div class="px-5 py-3.5 bg-gray-50 ${revCollapsed ? '' : 'border-b border-gray-100'} flex justify-between items-center">
+                                <button type="button" onclick="ui.toggleCollapse('data_reviews')" class="text-left flex items-center gap-2 text-sm font-bold text-gray-800 uppercase tracking-wide hover:text-indigo-700 transition-colors">
+                                    <i class="fa-solid fa-chevron-${revCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i>
+                                    <i class="fa-solid fa-clock-rotate-left text-indigo-500"></i>Historial de Revisiones
+                                    <span class="text-xs font-normal text-gray-400">(${allReviews.length})</span>
+                                </button>
                                 <button onclick="reviewApp.openWizard()" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold">+ Nueva revisión</button>
                             </div>
-                            ${reviewRows}
+                            ${revCollapsed ? '' : `<div class="p-5">${reviewRows}</div>`}
                         </div>
                     </div>`;
             },
@@ -2128,16 +2260,27 @@
         // --- SUBMODULE: SETTINGS & CATEGORIES ---
         const settingsApp = {
             renderAdminSettings: () => {
+                const grpKeys = store.data.categoryGroups.map(g => `settings_grp_${g.id}`);
+                const allGrpCollapsed = grpKeys.length > 0 && grpKeys.every(k => ui.isCollapsed(k));
+                const toggleAllGrpsBtn = grpKeys.length > 1
+                    ? `<button type="button" onclick="ui.setManyCollapsed(${escapeHtml(JSON.stringify(grpKeys))}, ${!allGrpCollapsed})" class="text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-3 py-2 rounded-lg transition-colors flex items-center gap-1.5"><i class="fa-solid ${allGrpCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'} text-[10px]"></i>${allGrpCollapsed ? 'Expandir grupos' : 'Compactar grupos'}</button>`
+                    : '';
+
                 let html = `
                     <div class="max-w-4xl mx-auto space-y-6 pb-20">
-                        <div class="flex justify-between items-center">
-                            <div>
-                                <h2 class="text-lg font-bold text-gray-800">Estructura Presupuestaria</h2>
-                                <p class="text-sm text-gray-500">Configura los sobres y grupos YNAB.</p>
+                        <div class="sticky-bar">
+                            <div class="flex flex-wrap justify-between items-center gap-2">
+                                <div>
+                                    <h2 class="text-lg font-bold text-gray-800">Estructura Presupuestaria</h2>
+                                    <p class="text-sm text-gray-500">Configura los sobres y grupos YNAB.</p>
+                                </div>
+                                <div class="flex items-center gap-2">
+                                    ${toggleAllGrpsBtn}
+                                    <button onclick="settingsApp.openGroupModal()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm shadow-sm transition">
+                                        <i class="fa-solid fa-folder-plus mr-2"></i>Nuevo Grupo
+                                    </button>
+                                </div>
                             </div>
-                            <button onclick="settingsApp.openGroupModal()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm shadow-sm transition">
-                                <i class="fa-solid fa-folder-plus mr-2"></i>Nuevo Grupo
-                            </button>
                         </div>
                 `;
 
@@ -2147,66 +2290,77 @@
 
                 store.data.categoryGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
+                    const gKey = `settings_grp_${g.id}`;
+                    const gCollapsed = ui.isCollapsed(gKey);
                     html += `
                         <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-                            <div class="bg-gray-50 px-5 py-3 border-b border-gray-200 flex justify-between items-center">
+                            <div class="bg-gray-50 px-5 py-3 ${gCollapsed ? '' : 'border-b border-gray-200'} flex justify-between items-center">
                                 <div class="flex items-center gap-3">
-                                    <h3 class="font-bold text-gray-800 uppercase text-sm tracking-wide">${escapeHtml(g.name)}</h3>
+                                    <button type="button" onclick="ui.toggleCollapse('${gKey}')" class="flex items-center gap-2 text-left hover:text-emerald-700 transition-colors">
+                                        <i class="fa-solid fa-chevron-${gCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i>
+                                        <h3 class="font-bold text-gray-800 uppercase text-sm tracking-wide">${escapeHtml(g.name)}</h3>
+                                        <span class="text-xs font-normal text-gray-400">(${cats.length})</span>
+                                    </button>
                                     <button onclick="settingsApp.openGroupModal('${g.id}')" class="text-gray-400 hover:text-emerald-600" title="Editar Grupo"><i class="fa-solid fa-pen-to-square text-xs"></i></button>
                                     <button onclick="settingsApp.deleteGroup('${g.id}')" class="text-gray-400 hover:text-red-600" title="Eliminar Grupo"><i class="fa-solid fa-trash text-xs"></i></button>
                                 </div>
                                 <button onclick="settingsApp.openCategoryModal(null, '${g.id}')" class="text-emerald-600 hover:text-emerald-700 text-sm font-medium"><i class="fa-solid fa-plus mr-1"></i> Categoría</button>
                             </div>
-                            <div class="divide-y divide-gray-100">
                     `;
-                    
-                    if (cats.length === 0) {
-                        html += `<div class="p-4 text-sm text-gray-400 italic">Grupo vacío. Añade una categoría.</div>`;
-                    }
-                    
-                    cats.forEach(c => {
-                        let badgeColor = c.type === 'variable' ? 'bg-blue-100 text-blue-700' : (c.type === 'fixed' ? 'bg-purple-100 text-purple-700' : 'bg-orange-100 text-orange-700');
-                        let typeName = c.type === 'variable' ? 'Variable (Absorbe)' : (c.type === 'fixed' ? 'Fijo (No absorbe)' : 'Acumulativo (Fondo)');
-                        if (c.targetDate) typeName = 'Objetivo con Fecha';
+                    if (!gCollapsed) {
+                        html += `<div class="divide-y divide-gray-100">`;
+                        if (cats.length === 0) {
+                            html += `<div class="p-4 text-sm text-gray-400 italic">Grupo vacío. Añade una categoría.</div>`;
+                        }
+                        cats.forEach(c => {
+                            let badgeColor = c.type === 'variable' ? 'bg-blue-100 text-blue-700' : (c.type === 'fixed' ? 'bg-purple-100 text-purple-700' : 'bg-orange-100 text-orange-700');
+                            let typeName = c.type === 'variable' ? 'Variable (Absorbe)' : (c.type === 'fixed' ? 'Fijo (No absorbe)' : 'Acumulativo (Fondo)');
+                            if (c.targetDate) typeName = 'Objetivo con Fecha';
 
-                        html += `
-                            <div class="p-4 flex justify-between items-center hover:bg-gray-50 group transition-colors">
-                                <div>
-                                    <div class="font-medium text-gray-900">${escapeHtml(c.name)}</div>
-                                    <div class="flex gap-2 items-center mt-1">
-                                        <span class="text-[10px] px-2 py-0.5 rounded-full uppercase font-bold tracking-wider ${badgeColor}">${typeName}</span>
-                                        <span class="text-xs text-gray-500">Meta total: ${formatCurrency(c.target)}</span>
-                                        ${c.targetDate ? `<span class="text-xs text-gray-500"><i class="fa-regular fa-calendar ml-1"></i> ${c.targetDate}</span>` : ''}
+                            html += `
+                                <div class="p-4 flex justify-between items-center hover:bg-gray-50 group transition-colors">
+                                    <div>
+                                        <div class="font-medium text-gray-900">${escapeHtml(c.name)}</div>
+                                        <div class="flex gap-2 items-center mt-1">
+                                            <span class="text-[10px] px-2 py-0.5 rounded-full uppercase font-bold tracking-wider ${badgeColor}">${typeName}</span>
+                                            <span class="text-xs text-gray-500">Meta total: ${formatCurrency(c.target)}</span>
+                                            ${c.targetDate ? `<span class="text-xs text-gray-500"><i class="fa-regular fa-calendar ml-1"></i> ${c.targetDate}</span>` : ''}
+                                        </div>
+                                    </div>
+                                    <div class="opacity-0 group-hover:opacity-100 transition-opacity flex gap-3">
+                                        <button onclick="settingsApp.openCategoryModal('${c.id}')" class="text-gray-400 hover:text-gray-700"><i class="fa-solid fa-pen-to-square"></i></button>
+                                        <button onclick="settingsApp.deleteCategory('${c.id}')" class="text-red-300 hover:text-red-600"><i class="fa-solid fa-trash-can"></i></button>
                                     </div>
                                 </div>
-                                <div class="opacity-0 group-hover:opacity-100 transition-opacity flex gap-3">
-                                    <button onclick="settingsApp.openCategoryModal('${c.id}')" class="text-gray-400 hover:text-gray-700"><i class="fa-solid fa-pen-to-square"></i></button>
-                                    <button onclick="settingsApp.deleteCategory('${c.id}')" class="text-red-300 hover:text-red-600"><i class="fa-solid fa-trash-can"></i></button>
-                                </div>
-                            </div>
-                        `;
-                    });
-                    html += `</div></div>`;
+                            `;
+                        });
+                        html += `</div>`;
+                    }
+                    html += `</div>`;
                 });
                 // --- ALIAS FAMILIAR LOCAL ---
                 const currentAuthor = getFamilyAuthor();
+                const authorCollapsed = ui.isCollapsed('settings_author');
                 html += `
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 mt-8">
-                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                            <div>
-                                <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wide"><i class="fa-solid fa-user-group text-emerald-600 mr-2"></i>Miembro Familiar (este dispositivo)</h3>
-                                <p class="text-xs text-gray-500 mt-0.5">Opcional. Identifica quién añade movimientos o cierra cada revisión.</p>
-                            </div>
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden mt-8">
+                        <button type="button" onclick="ui.toggleCollapse('settings_author')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-5 py-3.5 ${authorCollapsed ? '' : 'border-b border-gray-200'} flex items-center justify-between gap-2 transition-colors">
+                            <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wide flex items-center gap-2"><i class="fa-solid fa-chevron-${authorCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i><i class="fa-solid fa-user-group text-emerald-600"></i>Miembro Familiar (este dispositivo)</h3>
+                            <span class="text-xs text-gray-500 font-medium">${currentAuthor ? escapeHtml(currentAuthor) : 'Sin definir'}</span>
+                        </button>
+                        ${authorCollapsed ? '' : `
+                        <div class="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <p class="text-xs text-gray-500">Opcional. Identifica quién añade movimientos o cierra cada revisión.</p>
                             <div class="flex gap-2">
                                 <input type="text" id="family-author-input" value="${escapeHtml(currentAuthor)}" placeholder="Ej. Ana, Carlos..." class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-40">
                                 <button onclick="settingsApp.saveAuthor()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium">Guardar</button>
                             </div>
-                        </div>
+                        </div>`}
                     </div>
                 `;
 
                 // --- REGLAS DE AUTO-CATEGORIZACIÓN ---
                 const rules = store.data.payeeRules || [];
+                const rulesCollapsed = ui.isCollapsed('settings_rules');
                 const catOpts = store.data.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
                 const idx = engine.getIndex();
                 const rulesList = rules.length === 0
@@ -2222,15 +2376,21 @@
                         </div>`).join('');
 
                 html += `
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
-                        <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wide mb-1"><i class="fa-solid fa-wand-magic-sparkles text-indigo-500 mr-2"></i>Reglas de Auto-categorización</h3>
-                        <p class="text-xs text-gray-500 mb-4">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente.</p>
-                        <div class="flex flex-col sm:flex-row gap-2 mb-4">
-                            <input type="text" id="rule-pattern" placeholder="Texto en concepto (ej. REPSOL, MERCADONA)" class="border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1">
-                            <select id="rule-cat" class="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:w-52">${catOpts || '<option value="">Sin categorías</option>'}</select>
-                            <button onclick="settingsApp.addRule()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium shrink-0">Añadir regla</button>
-                        </div>
-                        <div class="divide-y divide-gray-50">${rulesList}</div>
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                        <button type="button" onclick="ui.toggleCollapse('settings_rules')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-5 py-3.5 ${rulesCollapsed ? '' : 'border-b border-gray-200'} flex items-center justify-between gap-2 transition-colors">
+                            <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wide flex items-center gap-2"><i class="fa-solid fa-chevron-${rulesCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i><i class="fa-solid fa-wand-magic-sparkles text-indigo-500"></i>Reglas de Auto-categorización</h3>
+                            <span class="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">${rules.length} regla${rules.length === 1 ? '' : 's'}</span>
+                        </button>
+                        ${rulesCollapsed ? '' : `
+                        <div class="p-5">
+                            <p class="text-xs text-gray-500 mb-4">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente.</p>
+                            <div class="flex flex-col sm:flex-row gap-2 mb-4">
+                                <input type="text" id="rule-pattern" placeholder="Texto en concepto (ej. REPSOL, MERCADONA)" class="border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1">
+                                <select id="rule-cat" class="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:w-52">${catOpts || '<option value="">Sin categorías</option>'}</select>
+                                <button onclick="settingsApp.addRule()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium shrink-0">Añadir regla</button>
+                            </div>
+                            <div class="divide-y divide-gray-50">${rulesList}</div>
+                        </div>`}
                     </div>
                 `;
                 document.getElementById('main-content').innerHTML = html + `</div>`;
@@ -3031,6 +3191,8 @@
             _to: '',
             _byGroup: false,
             _charts: [],
+            _drilldownCtx: null,
+            _lastTopKeys: [],
             destroyCharts: () => {
                 reportsApp._charts.forEach(ch => { try { ch.destroy(); } catch {} });
                 reportsApp._charts = [];
@@ -3054,6 +3216,177 @@
             toggleBreakdown: (byGroup) => {
                 reportsApp._byGroup = byGroup;
                 reportsApp.render();
+            },
+            openDrilldown: (ctx) => {
+                reportsApp._drilldownCtx = { ...ctx, sortBy: ctx.sortBy || 'amount' };
+                reportsApp._renderDrilldownModal();
+            },
+            sortDrilldown: (sortBy) => {
+                if (!reportsApp._drilldownCtx) return;
+                reportsApp._drilldownCtx.sortBy = sortBy;
+                reportsApp._renderDrilldownModal();
+            },
+            jumpToTransactions: () => {
+                const ctx = reportsApp._drilldownCtx;
+                if (!ctx || !ctx.txFilterOverride) return;
+                ui.closeModal();
+                app._txFilter = {
+                    q: '',
+                    acc: '',
+                    cat: '',
+                    month: 'all',
+                    uncatOnly: false,
+                    ...ctx.txFilterOverride
+                };
+                if (store.data.settings.mode !== 'admin') {
+                    store.data.settings.mode = 'admin';
+                    const toggle = document.getElementById('mode-toggle');
+                    if (toggle) toggle.checked = true;
+                }
+                app.setTab('transactions');
+            },
+            _renderDrilldownModal: () => {
+                const ctx = reportsApp._drilldownCtx;
+                if (!ctx) return;
+                const idx = engine.getIndex();
+                const sortBy = ctx.sortBy || 'amount';
+                const txs = [...(ctx.txs || [])].sort((a, b) => {
+                    if (sortBy === 'date') return (b.date || '').localeCompare(a.date || '');
+                    return Math.abs(Number(b.amount) || 0) - Math.abs(Number(a.amount) || 0);
+                });
+                const total = roundMoney(txs.reduce((s, t) => s + (Number(t.amount) || 0), 0));
+                const avg = txs.length > 0 ? roundMoney(Math.abs(total) / txs.length) : 0;
+                const isAdmin = store.data.settings.mode === 'admin';
+
+                const rowsHtml = txs.length === 0
+                    ? `<tr><td colspan="5" class="p-6 text-center text-gray-400 italic">Sin movimientos en este detalle.</td></tr>`
+                    : txs.map(t => {
+                        const accName = idx.accountMap[t.accountId]?.name || '—';
+                        const catName = t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '—') : (t.amount > 0 ? 'Ingreso a asignar' : 'Sin categoría');
+                        return `<tr class="hover:bg-gray-50">
+                            <td class="px-3 py-2 text-xs text-gray-500 whitespace-nowrap">${formatDate(t.date)}</td>
+                            <td class="px-3 py-2 text-xs font-medium text-gray-800">${escapeHtml(t.payee || '')}</td>
+                            <td class="px-3 py-2 text-xs text-gray-500 hidden sm:table-cell">${escapeHtml(accName)}</td>
+                            <td class="px-3 py-2 text-[11px] text-gray-500 hidden md:table-cell">${escapeHtml(catName)}</td>
+                            <td class="px-3 py-2 text-xs font-semibold text-right whitespace-nowrap ${t.amount > 0 ? 'text-emerald-600' : 'text-gray-900'}">${formatCurrency(t.amount)}</td>
+                        </tr>`;
+                    }).join('');
+
+                const extraStats = ctx.metaBadges ? ctx.metaBadges : '';
+                const body = `
+                    <div class="space-y-4">
+                        <div class="text-xs text-gray-500">${escapeHtml(ctx.subtitle || '')}</div>
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-center">
+                            <div class="bg-gray-50 border rounded-xl p-3">
+                                <div class="text-[10px] uppercase text-gray-400 font-semibold">Total</div>
+                                <div class="text-base font-bold ${total >= 0 ? 'text-emerald-700' : 'text-gray-900'}">${formatCurrency(total)}</div>
+                            </div>
+                            <div class="bg-gray-50 border rounded-xl p-3">
+                                <div class="text-[10px] uppercase text-gray-400 font-semibold">Movimientos</div>
+                                <div class="text-base font-bold text-indigo-700">${txs.length}</div>
+                            </div>
+                            <div class="bg-gray-50 border rounded-xl p-3 col-span-2 sm:col-span-1">
+                                <div class="text-[10px] uppercase text-gray-400 font-semibold">Media / mvto</div>
+                                <div class="text-base font-bold text-gray-800">${formatCurrency(avg)}</div>
+                            </div>
+                        </div>
+                        ${extraStats}
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="text-gray-500 font-medium">Ordenar por:</span>
+                            <div class="inline-flex bg-gray-100 rounded-lg p-0.5 text-[11px]">
+                                <button type="button" onclick="reportsApp.sortDrilldown('amount')" class="px-2.5 py-1 rounded ${sortBy === 'amount' ? 'bg-white shadow-sm font-semibold text-gray-800' : 'text-gray-500'}">Mayor importe</button>
+                                <button type="button" onclick="reportsApp.sortDrilldown('date')" class="px-2.5 py-1 rounded ${sortBy === 'date' ? 'bg-white shadow-sm font-semibold text-gray-800' : 'text-gray-500'}">Más reciente</button>
+                            </div>
+                        </div>
+                        <div class="border rounded-xl overflow-x-auto max-h-80 overflow-y-auto">
+                            <table class="w-full text-left">
+                                <thead class="bg-gray-50 border-b text-[10px] uppercase text-gray-500 sticky top-0">
+                                    <tr>
+                                        <th class="px-3 py-2">Fecha</th>
+                                        <th class="px-3 py-2">Concepto</th>
+                                        <th class="px-3 py-2 hidden sm:table-cell">Cuenta</th>
+                                        <th class="px-3 py-2 hidden md:table-cell">Categoría</th>
+                                        <th class="px-3 py-2 text-right">Importe</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">${rowsHtml}</tbody>
+                            </table>
+                        </div>
+                    </div>`;
+
+                const canJump = isAdmin && ctx.txFilterOverride;
+                const footer = `
+                    ${canJump ? `<button type="button" onclick="reportsApp.jumpToTransactions()" class="mr-auto px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold"><i class="fa-solid fa-arrow-up-right-from-square mr-1.5"></i>Ver en Transacciones</button>` : ''}
+                    <button type="button" onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold">Cerrar</button>`;
+
+                ui.showModal(ctx.title || 'Detalle de Movimientos', body, footer, 'max-w-3xl');
+            },
+            drillCategory: (key, label) => {
+                const { _from: from, _to: to, _byGroup: byGroup } = reportsApp;
+                const idx = engine.getIndex();
+                const allExp = analytics.getFilteredTransactions(from, to).filter(t => t.amount < 0);
+                let txs = [];
+                let txFilterOverride = null;
+                let metaBadges = '';
+
+                if (key === '__other__') {
+                    const topSet = new Set(reportsApp._lastTopKeys);
+                    txs = allExp.filter(t => {
+                        const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
+                        const k = byGroup ? (cat?.groupId || 'uncat') : (cat ? cat.id : 'uncat');
+                        return !topSet.has(k);
+                    });
+                } else if (key === 'uncat') {
+                    txs = allExp.filter(t => !t.categoryId || !idx.categoryMap[t.categoryId]);
+                    txFilterOverride = { cat: '__uncat__', month: from && to && from.substring(0, 7) === to.substring(0, 7) ? from.substring(0, 7) : 'all' };
+                } else if (byGroup) {
+                    txs = allExp.filter(t => {
+                        const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
+                        return cat && cat.groupId === key;
+                    });
+                } else {
+                    txs = allExp.filter(t => t.categoryId === key);
+                    txFilterOverride = { cat: key, month: from && to && from.substring(0, 7) === to.substring(0, 7) ? from.substring(0, 7) : 'all' };
+                    const breakdown = analytics.getSpendingBreakdown(from, to, false);
+                    const info = breakdown.items.find(i => i.key === key);
+                    if (info && info.histAvg > 0) {
+                        const cls = info.isAnomaly ? 'bg-amber-50 border-amber-200 text-amber-800' : (info.deltaPct <= -15 ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-gray-50 border-gray-200 text-gray-700');
+                        metaBadges = `<div class="text-xs border rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2 ${cls}">
+                            <span>Ritmo mensual equiv.: <strong>${formatCurrency(info.monthlyEquiv)}</strong> vs media hist.: <strong>${formatCurrency(info.histAvg)}</strong></span>
+                            <span class="font-bold">${info.deltaPct >= 0 ? '+' : ''}${info.deltaPct}%</span>
+                        </div>`;
+                    }
+                }
+
+                reportsApp.openDrilldown({
+                    title: `${byGroup ? 'Grupo' : 'Categoría'}: ${label}`,
+                    subtitle: `Gastos del ${formatDate(from)} al ${formatDate(to)} (sin transferencias internas)`,
+                    txs,
+                    metaBadges,
+                    txFilterOverride
+                });
+            },
+            drillMonth: (month) => {
+                if (!month) return;
+                const txs = analytics.getFilteredTransactions(`${month}-01`, `${month}-31`);
+                reportsApp.openDrilldown({
+                    title: `Movimientos de ${month}`,
+                    subtitle: `Todos los ingresos y gastos del mes ${month} (sin transferencias internas)`,
+                    txs,
+                    sortBy: 'date',
+                    txFilterOverride: { month }
+                });
+            },
+            drillType: (kind) => {
+                const { _from: from, _to: to } = reportsApp;
+                const all = analytics.getFilteredTransactions(from, to);
+                const txs = kind === 'inflows' ? all.filter(t => t.amount > 0) : all.filter(t => t.amount < 0);
+                reportsApp.openDrilldown({
+                    title: kind === 'inflows' ? 'Detalle de Ingresos' : 'Detalle de Gastos',
+                    subtitle: `${kind === 'inflows' ? 'Abonos' : 'Cargos'} del ${formatDate(from)} al ${formatDate(to)} (sin transferencias internas)`,
+                    txs,
+                    txFilterOverride: { month: from && to && from.substring(0, 7) === to.substring(0, 7) ? from.substring(0, 7) : 'all' }
+                });
             },
             exportFilteredCSV: () => {
                 const txs = analytics.getFilteredTransactions(reportsApp._from, reportsApp._to);
@@ -3094,23 +3427,27 @@
                     `<button onclick="reportsApp.setPreset('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${reportsApp._preset === id ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}">${label}</button>`
                 ).join('');
 
+                const topItems = breakdown.items.slice(0, 7);
+                reportsApp._lastTopKeys = topItems.map(i => i.key);
                 const topRows = breakdown.items.length === 0
                     ? `<div class="text-xs text-gray-400 italic py-4 text-center">Sin gastos en el rango seleccionado.</div>`
-                    : breakdown.items.slice(0, 7).map(it => {
+                    : topItems.map(it => {
                         const anomBadge = it.isAnomaly
                             ? `<span class="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold" title="Ritmo mensual ${it.deltaPct}% por encima de la media">▲ +${it.deltaPct}% vs media</span>`
                             : (it.histAvg > 0 && it.deltaPct <= -15 ? `<span class="ml-1.5 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-semibold">▼ ${it.deltaPct}%</span>` : '');
-                        return `<div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0 text-xs">
-                            <div class="min-w-0 pr-2">
-                                <div class="font-medium text-gray-800 truncate">${escapeHtml(it.label)}${anomBadge}</div>
+                        const safeKey = String(it.key).replace(/'/g, "\\'");
+                        const safeLabel = String(it.label).replace(/'/g, "\\'");
+                        return `<button type="button" onclick="reportsApp.drillCategory('${safeKey}', '${safeLabel}')" class="w-full text-left flex items-center justify-between py-2 px-1.5 -mx-1.5 rounded-lg border-b border-gray-100 last:border-0 text-xs hover:bg-emerald-50/70 transition-colors cursor-pointer group">
+                            <div class="min-w-0 pr-2 flex-1">
+                                <div class="font-medium text-gray-800 truncate group-hover:text-emerald-700">${escapeHtml(it.label)}${anomBadge}</div>
                                 <div class="w-full bg-gray-100 rounded-full h-1.5 mt-1"><div class="bg-emerald-500 h-1.5 rounded-full" style="width:${Math.min(100, it.pct)}%"></div></div>
                             </div>
                             <div class="text-right shrink-0">
                                 <div class="font-bold text-gray-900">${formatCurrency(it.amount)}</div>
-                                <div class="text-[10px] text-gray-400">${it.pct}%</div>
+                                <div class="text-[10px] text-gray-400">${it.pct}% <i class="fa-solid fa-chevron-right text-[8px] ml-0.5 opacity-0 group-hover:opacity-100"></i></div>
                             </div>
-                        </div>`;
-                    }).join('');
+                        </button>`;
+                    }).join('') + (breakdown.items.length > 7 ? `<button type="button" onclick="reportsApp.drillCategory('__other__', 'Otros')" class="w-full text-left flex items-center justify-between py-2 px-1.5 -mx-1.5 rounded-lg text-xs hover:bg-gray-50 text-gray-600 cursor-pointer"><span class="font-medium">Otros (${breakdown.items.length - 7})</span><span class="font-bold">${formatCurrency(roundMoney(breakdown.items.slice(7).reduce((s, x) => s + x.amount, 0)))}</span></button>` : '');
 
                 const anomaliesCount = breakdown.items.filter(i => i.isAnomaly).length;
                 const chartFallback = typeof Chart === 'undefined';
@@ -3120,7 +3457,7 @@
                         <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
                             <div>
                                 <h2 class="text-xl font-bold text-gray-900">Informes y Análisis Familiar</h2>
-                                <p class="text-xs text-gray-500">Período: <strong>${formatDate(from)}</strong> → <strong>${formatDate(to)}</strong> (${summary.days} días · sin transferencias internas)</p>
+                                <p class="text-xs text-gray-500">Período: <strong>${formatDate(from)}</strong> → <strong>${formatDate(to)}</strong> (${summary.days} días · sin transferencias internas · pulsa un gráfico o categoría para ver el detalle)</p>
                             </div>
                             <div class="flex flex-wrap gap-2 no-print">
                                 <button onclick="reportsApp.exportFilteredCSV()" class="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold"><i class="fa-solid fa-file-csv mr-1"></i>Exportar CSV</button>
@@ -3128,14 +3465,16 @@
                             </div>
                         </div>
 
-                        <!-- Filtros -->
-                        <div class="bg-white rounded-xl shadow-sm border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
-                            <div class="flex flex-wrap gap-1.5">${presetBtns}</div>
-                            <div class="flex flex-wrap items-center gap-2 text-xs">
-                                <input type="date" id="rep-from" value="${from}" class="border rounded-lg px-2 py-1.5">
-                                <span class="text-gray-400">→</span>
-                                <input type="date" id="rep-to" value="${to}" class="border rounded-lg px-2 py-1.5">
-                                <button onclick="reportsApp.setCustomRange()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold">Aplicar</button>
+                        <!-- Filtros (estáticos al hacer scroll) -->
+                        <div class="sticky-bar no-print">
+                            <div class="bg-white rounded-xl shadow-sm border p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                                <div class="flex flex-wrap gap-1.5">${presetBtns}</div>
+                                <div class="flex flex-wrap items-center gap-2 text-xs">
+                                    <input type="date" id="rep-from" value="${from}" class="border rounded-lg px-2 py-1.5">
+                                    <span class="text-gray-400">→</span>
+                                    <input type="date" id="rep-to" value="${to}" class="border rounded-lg px-2 py-1.5">
+                                    <button onclick="reportsApp.setCustomRange()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold">Aplicar</button>
+                                </div>
                             </div>
                         </div>
 
@@ -3143,16 +3482,16 @@
 
                         <!-- KPIs -->
                         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 print-break-avoid">
-                            <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
-                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Ingresos</div>
+                            <button type="button" onclick="reportsApp.drillType('inflows')" class="text-left bg-white rounded-xl shadow-sm border p-4 print-card hover:border-emerald-300 hover:shadow transition cursor-pointer group">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold flex justify-between items-center"><span>Ingresos</span><i class="fa-solid fa-magnifying-glass text-[10px] text-gray-300 group-hover:text-emerald-600 no-print"></i></div>
                                 <div class="text-2xl font-bold text-emerald-600 mt-1">${formatCurrency(summary.inflows)}</div>
                                 <div class="text-[11px] text-gray-400 mt-0.5">${summary.txs.filter(t => t.amount > 0).length} abonos</div>
-                            </div>
-                            <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
-                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Gastos</div>
+                            </button>
+                            <button type="button" onclick="reportsApp.drillType('outflows')" class="text-left bg-white rounded-xl shadow-sm border p-4 print-card hover:border-red-300 hover:shadow transition cursor-pointer group">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold flex justify-between items-center"><span>Gastos</span><i class="fa-solid fa-magnifying-glass text-[10px] text-gray-300 group-hover:text-red-500 no-print"></i></div>
                                 <div class="text-2xl font-bold text-red-500 mt-1">${formatCurrency(summary.outflows)}</div>
                                 <div class="text-[11px] text-gray-400 mt-0.5">${summary.txs.filter(t => t.amount < 0).length} cargos</div>
-                            </div>
+                            </button>
                             <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
                                 <div class="text-[11px] uppercase text-gray-500 font-semibold">Ahorro Neto</div>
                                 <div class="text-2xl font-bold ${summary.net >= 0 ? 'text-emerald-700' : 'text-red-600'} mt-1">${formatCurrency(summary.net)}</div>
@@ -3168,7 +3507,10 @@
                         <!-- Fila 1 de gráficos -->
                         <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                             <div class="bg-white rounded-xl shadow-sm border p-5 print-break-avoid print-card">
-                                <h3 class="text-sm font-bold text-gray-800 mb-3">Ingresos vs. Gastos vs. Ahorro Mensual</h3>
+                                <div class="flex items-center justify-between mb-3">
+                                    <h3 class="text-sm font-bold text-gray-800">Ingresos vs. Gastos vs. Ahorro Mensual</h3>
+                                    <span class="text-[10px] text-gray-400 no-print">Pulsa un mes para desglosar</span>
+                                </div>
                                 <div class="h-64 relative"><canvas id="chart-cashflow"></canvas></div>
                             </div>
                             <div class="bg-white rounded-xl shadow-sm border p-5 print-break-avoid print-card">
@@ -3221,7 +3563,14 @@
                                 { label: 'Ahorro neto', data: cashflow.net, type: 'line', borderColor: '#4F46E5', backgroundColor: '#4F46E5', tension: 0.25, borderWidth: 2, pointRadius: 3 }
                             ]
                         },
-                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { y: { beginAtZero: true } } }
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            onHover: (evt, els) => { if (evt?.native?.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                            onClick: (_evt, els) => { if (els.length > 0) reportsApp.drillMonth(cashflow.months[els[0].index]); },
+                            plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+                            scales: { y: { beginAtZero: true } }
+                        }
                     }));
                 }
 
@@ -3231,11 +3580,24 @@
                     const top = breakdown.items.slice(0, 7);
                     const rest = roundMoney(breakdown.items.slice(7).reduce((s, x) => s + x.amount, 0));
                     const labels = top.map(x => x.label).concat(rest > 0 ? ['Otros'] : []);
+                    const keys = top.map(x => x.key).concat(rest > 0 ? ['__other__'] : []);
                     const values = top.map(x => x.amount).concat(rest > 0 ? [rest] : []);
                     reportsApp._charts.push(new Chart(dnCtx, {
                         type: 'doughnut',
                         data: { labels, datasets: [{ data: values, backgroundColor: palette, borderWidth: 1 }] },
-                        options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } }
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            cutout: '62%',
+                            onHover: (evt, els) => { if (evt?.native?.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
+                            onClick: (_evt, els) => {
+                                if (els.length > 0) {
+                                    const i = els[0].index;
+                                    reportsApp.drillCategory(keys[i], labels[i]);
+                                }
+                            },
+                            plugins: { legend: { display: false } }
+                        }
                     }));
                 }
 
@@ -3706,42 +4068,63 @@
                         </div>
 
                         <!-- Recomendaciones -->
-                        <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
-                            <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-lightbulb text-amber-500 mr-1.5"></i>Recomendaciones Estratégicas</h3>
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${recHtml || '<div class="text-xs text-gray-400 italic">Añade movimientos y metas para generar recomendaciones personalizadas.</div>'}</div>
-                        </div>
+                        ${(() => {
+                            const cRecs = ui.isCollapsed('advisor_recs');
+                            const cRec = ui.isCollapsed('advisor_recurring');
+                            const cSubs = ui.isCollapsed('advisor_subs');
+                            return `
+                            <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                                <button type="button" onclick="ui.toggleCollapse('advisor_recs')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-5 py-3.5 ${cRecs ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                    <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-chevron-${cRecs ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i><i class="fa-solid fa-lightbulb text-amber-500"></i>Recomendaciones Estratégicas</h3>
+                                    <span class="text-xs font-semibold text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-full">${recs.length}</span>
+                                </button>
+                                ${cRecs ? '' : `<div class="p-5"><div class="grid grid-cols-1 md:grid-cols-2 gap-3">${recHtml || '<div class="text-xs text-gray-400 italic">Añade movimientos y metas para generar recomendaciones personalizadas.</div>'}</div></div>`}
+                            </div>
 
-                        <!-- Recurrentes + Suscripciones -->
-                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                            <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
-                                <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-calendar-days text-emerald-600 mr-1.5"></i>Previsión de Recurrentes</h3>
-                                <p class="text-xs text-gray-500">Añade nóminas (+), hipoteca/alquiler (-) o gastos anuales (-) para afinar los picos de caja.</p>
-                                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                                    <input type="text" id="rec-name" placeholder="Concepto (ej. Seguro)" class="border rounded-lg px-2 py-1.5 text-xs sm:col-span-2">
-                                    <input type="number" step="0.01" id="rec-amount" placeholder="-450 / +2100" class="border rounded-lg px-2 py-1.5 text-xs">
-                                    <select id="rec-freq" class="border rounded-lg px-2 py-1.5 text-xs" onchange="document.getElementById('rec-month-wrap').classList.toggle('hidden', this.value === 'monthly')">
-                                        <option value="monthly">Mensual</option>
-                                        <option value="quarterly">Trimestral</option>
-                                        <option value="annual">Anual</option>
-                                    </select>
+                            <!-- Recurrentes + Suscripciones -->
+                            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+                                <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                                    <button type="button" onclick="ui.toggleCollapse('advisor_recurring')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-5 py-3.5 ${cRec ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                        <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-chevron-${cRec ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i><i class="fa-solid fa-calendar-days text-emerald-600"></i>Previsión de Recurrentes</h3>
+                                        <span class="text-xs font-semibold text-gray-500 bg-white border border-gray-200 px-2 py-0.5 rounded-full">${recItems.length}</span>
+                                    </button>
+                                    ${cRec ? '' : `
+                                    <div class="p-5 space-y-3">
+                                        <p class="text-xs text-gray-500">Añade nóminas (+), hipoteca/alquiler (-) o gastos anuales (-) para afinar los picos de caja.</p>
+                                        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                            <input type="text" id="rec-name" placeholder="Concepto (ej. Seguro)" class="border rounded-lg px-2 py-1.5 text-xs sm:col-span-2">
+                                            <input type="number" step="0.01" id="rec-amount" placeholder="-450 / +2100" class="border rounded-lg px-2 py-1.5 text-xs">
+                                            <select id="rec-freq" class="border rounded-lg px-2 py-1.5 text-xs" onchange="document.getElementById('rec-month-wrap').classList.toggle('hidden', this.value === 'monthly')">
+                                                <option value="monthly">Mensual</option>
+                                                <option value="quarterly">Trimestral</option>
+                                                <option value="annual">Anual</option>
+                                            </select>
+                                        </div>
+                                        <div class="flex items-center justify-between gap-2">
+                                            <div id="rec-month-wrap" class="hidden text-xs flex items-center gap-1.5">
+                                                <span class="text-gray-500">Mes base:</span>
+                                                <select id="rec-month" class="border rounded px-1.5 py-1 text-xs">
+                                                    ${monthNames.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('')}
+                                                </select>
+                                            </div>
+                                            <button onclick="advisorApp.addRecurring()" class="ml-auto px-3 py-1.5 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold">+ Añadir</button>
+                                        </div>
+                                        <div class="divide-y divide-gray-50 max-h-56 overflow-y-auto pr-1">${recRows}</div>
+                                    </div>`}
                                 </div>
-                                <div class="flex items-center justify-between gap-2">
-                                    <div id="rec-month-wrap" class="hidden text-xs flex items-center gap-1.5">
-                                        <span class="text-gray-500">Mes base:</span>
-                                        <select id="rec-month" class="border rounded px-1.5 py-1 text-xs">
-                                            ${monthNames.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('')}
-                                        </select>
-                                    </div>
-                                    <button onclick="advisorApp.addRecurring()" class="ml-auto px-3 py-1.5 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold">+ Añadir</button>
+                                <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                                    <button type="button" onclick="ui.toggleCollapse('advisor_subs')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-5 py-3.5 ${cSubs ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                        <h3 class="text-sm font-bold text-gray-800 flex items-center gap-2"><i class="fa-solid fa-chevron-${cSubs ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i><i class="fa-solid fa-repeat text-amber-600"></i>Suscripciones y Fijos Detectados</h3>
+                                        <span class="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">${subs.length}</span>
+                                    </button>
+                                    ${cSubs ? '' : `
+                                    <div class="p-5 space-y-3">
+                                        <p class="text-xs text-gray-500">Cargos con concepto similar e importe estable en 2 o más meses, anualizados (×12).</p>
+                                        <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto pr-1">${subsRows}</div>
+                                    </div>`}
                                 </div>
-                                <div class="divide-y divide-gray-50 max-h-56 overflow-y-auto pr-1">${recRows}</div>
-                            </div>
-                            <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
-                                <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-repeat text-amber-600 mr-1.5"></i>Suscripciones y Fijos Detectados</h3>
-                                <p class="text-xs text-gray-500">Cargos con concepto similar e importe estable en 2 o más meses, anualizados (×12).</p>
-                                <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto pr-1">${subsRows}</div>
-                            </div>
-                        </div>
+                            </div>`;
+                        })()}
                     </div>`;
 
                 if (chartFallback) return;
