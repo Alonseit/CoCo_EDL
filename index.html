@@ -656,6 +656,104 @@
                 }
                 return '';
             },
+            extractPayeeStem: (payee) => {
+                const noise = new Set([
+                    'compra', 'compras', 'tarjeta', 'pago', 'pagos', 'recibo', 'adeudo', 'sepa',
+                    'transferencia', 'traspaso', 'bizum', 'pos', 'tpv', 'cargo', 'abono', 'debito',
+                    'credito', 'domiciliacion', 'efectivo', 'cajero', 'comercio', 'establecimiento',
+                    'cuota', 'factura', 'liq', 'liquidacion', 'comision', 'intereses', 'retirada',
+                    'ingreso', 'nomina', 'devolucion', 'anula', 'anulacion', 'movimiento',
+                    'with', 'card', 'from', 'to', 'the', 'and', 'por', 'del', 'los', 'las', 'una', 'uno',
+                    'con', 'sin', 'para', 'espana', 'spain', 'eur', 'www', 'com', 'net', 'org',
+                    'sl', 'sa', 'sll', 'slu', 'sau', 'sc', 'ltd', 'inc', 'gmbh', 'bv',
+                    'barcelona', 'madrid', 'valencia', 'sevilla', 'bilbao', 'malaga', 'zaragoza'
+                ]);
+                let s = engine.normalizePayee(payee);
+                if (!s) return '';
+                // Quita fechas, horas, importes, asteriscos y códigos numéricos largos
+                s = s
+                    .replace(/\b\d{1,2}[\/\-.]\d{1,2}([\/\-.]\d{2,4})?\b/g, ' ')
+                    .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' ')
+                    .replace(/[^a-z0-9\s]/g, ' ')
+                    .replace(/\b\d+\b/g, ' ')
+                    .replace(/\s+/g, ' ')
+                    .trim();
+                const tokens = s.split(' ').filter(tok => tok.length >= 3 && !noise.has(tok));
+                if (tokens.length === 0) return '';
+                return tokens.slice(0, 2).join(' ');
+            },
+            discoverRuleSuggestions: (minCount = 2, minConsistency = 0.8) => {
+                const txs = (store.data?.transactions || []).filter(t => t.type !== 'transfer' && t.payee);
+                const idx = engine.getIndex();
+                const existingPats = (store.data?.payeeRules || [])
+                    .map(r => engine.normalizePayee(r.pattern))
+                    .filter(Boolean);
+
+                const isCoveredByRule = (stem) => {
+                    const norm = engine.normalizePayee(stem);
+                    return existingPats.some(p => norm.includes(p) || p.includes(norm));
+                };
+
+                const catGroups = {};
+                const uncatGroups = {};
+
+                for (const t of txs) {
+                    if (engine.suggestCategory(t.payee)) continue;
+                    const stem = engine.extractPayeeStem(t.payee);
+                    if (!stem || stem.length < 3 || isCoveredByRule(stem)) continue;
+
+                    if (t.categoryId && idx.categoryMap[t.categoryId]) {
+                        if (!catGroups[stem]) catGroups[stem] = { stem, total: 0, byCat: {}, samplePayees: new Set() };
+                        catGroups[stem].total++;
+                        catGroups[stem].byCat[t.categoryId] = (catGroups[stem].byCat[t.categoryId] || 0) + 1;
+                        if (catGroups[stem].samplePayees.size < 3) catGroups[stem].samplePayees.add(t.payee.trim());
+                    } else {
+                        if (!uncatGroups[stem]) uncatGroups[stem] = { stem, total: 0, samplePayees: new Set() };
+                        uncatGroups[stem].total++;
+                        if (uncatGroups[stem].samplePayees.size < 3) uncatGroups[stem].samplePayees.add(t.payee.trim());
+                    }
+                }
+
+                const fromCategorized = [];
+                const seenStems = new Set();
+                for (const g of Object.values(catGroups)) {
+                    if (g.total < minCount) continue;
+                    const sortedCats = Object.entries(g.byCat).sort((a, b) => b[1] - a[1]);
+                    const [topCatId, topCount] = sortedCats[0];
+                    const ratio = topCount / g.total;
+                    if (ratio < minConsistency) continue;
+                    const matchUncatCount = uncatGroups[g.stem]?.total || 0;
+                    seenStems.add(g.stem);
+                    fromCategorized.push({
+                        pattern: g.stem,
+                        categoryId: topCatId,
+                        count: g.total,
+                        pct: Math.round(ratio * 100),
+                        matchUncatCount,
+                        samples: Array.from(g.samplePayees)
+                    });
+                }
+                fromCategorized.sort((a, b) => (b.matchUncatCount - a.matchUncatCount) || (b.count - a.count));
+
+                const fromUncategorized = [];
+                for (const g of Object.values(uncatGroups)) {
+                    if (seenStems.has(g.stem) || g.total < minCount) continue;
+                    fromUncategorized.push({
+                        pattern: g.stem,
+                        categoryId: '',
+                        count: g.total,
+                        pct: 0,
+                        matchUncatCount: g.total,
+                        samples: Array.from(g.samplePayees)
+                    });
+                }
+                fromUncategorized.sort((a, b) => b.count - a.count);
+
+                return {
+                    fromCategorized: fromCategorized.slice(0, 20),
+                    fromUncategorized: fromUncategorized.slice(0, 20)
+                };
+            },
             getIndex: () => {
                 if (engine._cache && engine._cache.revision === store._revision) return engine._cache;
                 const data = store.data || { transactions: [], allocations: {}, categories: [] };
@@ -2365,14 +2463,19 @@
                 const idx = engine.getIndex();
                 const rulesList = rules.length === 0
                     ? `<div class="text-xs text-gray-400 italic py-2">Sin reglas todavía. Añade una (ej. "MERCADONA" → Supermercado) para auto-categorizar CSV y movimientos manuales.</div>`
-                    : rules.map(r => `
-                        <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm">
-                            <div class="flex items-center gap-2 flex-wrap">
+                    : rules.map((r, i) => `
+                        <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm gap-2">
+                            <div class="flex items-center gap-2 flex-wrap min-w-0">
+                                <span class="text-[10px] font-bold text-gray-400 w-5 text-right shrink-0">${i + 1}.</span>
                                 <span class="font-mono text-xs bg-gray-100 px-2 py-0.5 rounded">${escapeHtml(r.pattern)}</span>
                                 <i class="fa-solid fa-arrow-right text-[10px] text-gray-400"></i>
                                 <span class="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded text-xs font-medium">${escapeHtml(idx.categoryMap[r.categoryId]?.name || 'Categoría eliminada')}</span>
                             </div>
-                            <button onclick="settingsApp.deleteRule('${r.id}')" class="text-red-300 hover:text-red-600 text-xs"><i class="fa-solid fa-trash-can"></i></button>
+                            <div class="flex items-center gap-1 shrink-0">
+                                <button type="button" onclick="settingsApp.moveRule('${r.id}', -1)" ${i === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs" title="Subir prioridad"><i class="fa-solid fa-arrow-up"></i></button>
+                                <button type="button" onclick="settingsApp.moveRule('${r.id}', 1)" ${i === rules.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs" title="Bajar prioridad"><i class="fa-solid fa-arrow-down"></i></button>
+                                <button type="button" onclick="settingsApp.deleteRule('${r.id}')" class="px-1.5 py-0.5 text-red-300 hover:text-red-600 text-xs ml-1" title="Eliminar regla"><i class="fa-solid fa-trash-can"></i></button>
+                            </div>
                         </div>`).join('');
 
                 html += `
@@ -2383,7 +2486,10 @@
                         </button>
                         ${rulesCollapsed ? '' : `
                         <div class="p-5">
-                            <p class="text-xs text-gray-500 mb-4">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente.</p>
+                            <div class="flex flex-wrap items-start justify-between gap-2 mb-4">
+                                <p class="text-xs text-gray-500">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente. Si coincide con dos reglas, <strong>gana la primera de la lista</strong>.</p>
+                                <button type="button" onclick="settingsApp.openRuleSuggestions()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold shrink-0"><i class="fa-solid fa-sparkles mr-1"></i>Sugerir reglas</button>
+                            </div>
                             <div class="flex flex-col sm:flex-row gap-2 mb-4">
                                 <input type="text" id="rule-pattern" placeholder="Texto en concepto (ej. REPSOL, MERCADONA)" class="border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1">
                                 <select id="rule-cat" class="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:w-52">${catOpts || '<option value="">Sin categorías</option>'}</select>
@@ -2411,6 +2517,102 @@
             deleteRule: (id) => {
                 store.data.payeeRules = (store.data.payeeRules || []).filter(r => r.id !== id);
                 store.save(); app.render();
+            },
+            moveRule: (id, delta) => {
+                const list = store.data.payeeRules;
+                if (!Array.isArray(list)) return;
+                const i = list.findIndex(r => r.id === id);
+                const j = i + delta;
+                if (i < 0 || j < 0 || j >= list.length) return;
+                [list[i], list[j]] = [list[j], list[i]];
+                store.save();
+                app.render();
+            },
+            openRuleSuggestions: () => {
+                const { fromCategorized, fromUncategorized } = engine.discoverRuleSuggestions(2, 0.8);
+                const buildCatOptions = (selId) =>
+                    `<option value="">-- Elegir categoría --</option>` +
+                    store.data.categories.map(c => `<option value="${c.id}" ${c.id === selId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+
+                const renderRows = (list, prefix, requireSelect) => {
+                    if (list.length === 0) return `<div class="text-xs text-gray-400 italic py-2">Sin nuevos patrones detectados en este bloque.</div>`;
+                    return list.map((s, i) => {
+                        const rowId = `${prefix}-${i}`;
+                        const meta = requireSelect
+                            ? `${s.count} mvto${s.count === 1 ? '' : 's'} sin categoría`
+                            : `${s.count} mvto${s.count === 1 ? '' : 's'} · ${s.pct}% consistente${s.matchUncatCount > 0 ? ` · <strong class="text-amber-700">${s.matchUncatCount} sin cat.</strong>` : ''}`;
+                        const sampleTitle = escapeHtml((s.samples || []).join(' | '));
+                        return `<div class="p-3 bg-gray-50/70 border border-gray-200 rounded-xl space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-gray-500">
+                                <span>${meta}</span>
+                                <span class="truncate max-w-[260px] text-[10px] text-gray-400" title="${sampleTitle}">Ej: ${escapeHtml(s.samples?.[0] || '')}</span>
+                            </div>
+                            <div class="flex flex-col sm:flex-row gap-2">
+                                <input type="text" id="${rowId}-pat" value="${escapeHtml(s.pattern)}" class="border border-gray-300 bg-white rounded-lg px-2.5 py-1.5 text-xs font-mono flex-1 min-w-[140px]">
+                                <select id="${rowId}-cat" class="border border-gray-300 bg-white rounded-lg px-2 py-1.5 text-xs sm:w-48">${buildCatOptions(s.categoryId)}</select>
+                                <div class="flex gap-1.5 shrink-0">
+                                    <button type="button" onclick="settingsApp.acceptSuggestedRule('${rowId}', false)" class="px-2.5 py-1.5 bg-white border border-gray-300 hover:bg-gray-100 text-gray-700 rounded-lg text-[11px] font-semibold" title="Solo añadir regla">Añadir</button>
+                                    <button type="button" onclick="settingsApp.acceptSuggestedRule('${rowId}', true)" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold" title="Añadir regla y aplicar a movimientos sin categoría">Añadir y aplicar</button>
+                                </div>
+                            </div>
+                        </div>`;
+                    }).join('');
+                };
+
+                const totalFound = fromCategorized.length + fromUncategorized.length;
+                const body = totalFound === 0
+                    ? `<div class="text-sm text-gray-500 py-6 text-center"><i class="fa-solid fa-circle-check text-emerald-500 text-2xl mb-2 block"></i>No se han detectado nuevos patrones repetidos sin cubrir por tus reglas actuales.</div>`
+                    : `<div class="space-y-5">
+                        <div class="text-xs text-gray-500 bg-indigo-50/60 border border-indigo-100 rounded-lg p-3">
+                            Análisis <strong>100% local</strong> sobre tus movimientos (mín. 2 apariciones, sin transferencias). Puedes editar el texto del patrón antes de añadirlo.
+                        </div>
+                        <div class="space-y-2">
+                            <h4 class="text-xs font-bold uppercase tracking-wide text-gray-700"><i class="fa-solid fa-check-double text-emerald-600 mr-1.5"></i>Basadas en movimientos ya categorizados (${fromCategorized.length})</h4>
+                            <div class="space-y-2">${renderRows(fromCategorized, 'sug-cat', false)}</div>
+                        </div>
+                        <div class="space-y-2">
+                            <h4 class="text-xs font-bold uppercase tracking-wide text-gray-700"><i class="fa-solid fa-inbox text-amber-500 mr-1.5"></i>Movimientos sin categoría repetidos (${fromUncategorized.length})</h4>
+                            <div class="space-y-2">${renderRows(fromUncategorized, 'sug-uncat', true)}</div>
+                        </div>
+                    </div>`;
+
+                const footer = `<span class="mr-auto text-[11px] text-gray-400">Si un concepto cumple 2 reglas, gana la primera en la lista.</span>
+                    <button type="button" onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold">Cerrar</button>`;
+                ui.showModal('Reglas Sugeridas desde tu Historial', body, footer, 'max-w-3xl');
+            },
+            acceptSuggestedRule: (rowId, applyExisting = false) => {
+                const pattern = (document.getElementById(`${rowId}-pat`)?.value || '').trim();
+                const categoryId = document.getElementById(`${rowId}-cat`)?.value || '';
+                if (!pattern || !categoryId) return ui.showToast('Indica un patrón y elige una categoría', 'error');
+
+                if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+                const normPat = engine.normalizePayee(pattern);
+                const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === normPat);
+                if (!exists) {
+                    store.data.payeeRules.push({ id: generateId(), pattern, categoryId });
+                }
+
+                let appliedCount = 0;
+                if (applyExisting) {
+                    const targets = store.data.transactions.filter(t => {
+                        if (t.type === 'transfer' || t.categoryId) return false;
+                        return engine.normalizePayee(t.payee).includes(normPat);
+                    });
+                    if (targets.length > 0) {
+                        store.pushUndo(`Regla "${pattern}" (${targets.length} mvtos)`);
+                        targets.forEach(t => { t.categoryId = categoryId; });
+                        appliedCount = targets.length;
+                    }
+                }
+
+                store.save();
+                app.render();
+                settingsApp.openRuleSuggestions();
+                if (applyExisting && appliedCount > 0) {
+                    ui.showToast(`Regla "${pattern}" creada y aplicada a ${appliedCount} movimientos`, 'success');
+                } else {
+                    ui.showToast(exists ? 'La regla ya existía' : `Regla "${pattern}" añadida`, exists ? 'info' : 'success');
+                }
             },
             
             // GROUP MODAL
