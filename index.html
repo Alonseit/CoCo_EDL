@@ -636,6 +636,71 @@
         };
 
         // --- FINANCIAL ENGINE (indexado en una sola pasada O(T + M*C)) ---
+        // Plantilla familiar basada en comercios y servicios públicos habituales (sin nombres personales)
+        const CATEGORY_BLUEPRINT = [
+            {
+                name: 'Gastos de Vivienda',
+                categories: [
+                    { name: 'Alquiler/Hipoteca', type: 'fixed', target: 1000, patterns: ['hipoteca', 'alquiler', 'mdpromoven'] },
+                    { name: 'Electricidad', type: 'fixed', target: 90, patterns: ['pepe energy', 'electricidad'] },
+                    { name: 'Agua', type: 'fixed', target: 40, patterns: ['aigues de barcelona', 'agua'] },
+                    { name: 'Internet y Móvil', type: 'fixed', target: 50, patterns: ['pepephone', 'pepe mobile', 'telefonos'] },
+                    { name: 'Seguros', type: 'fixed', target: 180, patterns: ['adeslas', 'caser', 'allianz', 'helvetia', 'seguros'] },
+                    { name: 'Mantenimiento Hogar', type: 'sinking', target: 60, patterns: ['climacat', 'aquatec'] }
+                ]
+            },
+            {
+                name: 'Diario',
+                categories: [
+                    { name: 'Supermercado', type: 'variable', target: 500, patterns: ['aldi', 'condis', 'gossol 35', 'mercadona', 'bon area', 'carrefour', 'dia ', 'froiz', 'alimerka', 'eroski', 'lupa', 'bm princesa', 'rewe', 'billa', 'alcampo', 'guissona', 'foodland', 'safa market'] },
+                    { name: 'Panadería y Cafetería', type: 'variable', target: 120, patterns: ['cafe veina', 'vivari', 'macxipa', 'el fornet', 'cafe 31', 'starbucks', 'starbuks', 'brooklyn cafe', 'panet', 'volcan dorado', 'forn san ruf', 'goodnews', 'dulces turcos', 'bomboneria', 'casa mira', 'schaefers', 'der mann', 'honigkrone'] },
+                    { name: 'Farmacia y Salud', type: 'variable', target: 60, patterns: ['farmacia', 'fcia.', 'apotheke'] },
+                    { name: 'Peluquería y Cuidado', type: 'variable', target: 50, patterns: ['barberia', 'peluqueria', 'macho sports barber', 'hello nails'] }
+                ]
+            },
+            {
+                name: 'Transporte y Viajes',
+                categories: [
+                    { name: 'Tren y Avión', type: 'variable', target: 220, patterns: ['iryo', 'renfe', 'vueling', 'db vertrieb', 'db reisezentrum', 'aena', 'gate gourmet'] },
+                    { name: 'Transporte Público y Taxi', type: 'variable', target: 80, patterns: ['tmb app', 'metro barcelona', 'metro de madrid', 'fgc', 'app crtm', 'emt-madrid', 'cabify', 'taxi', 'tussam', 'bvg', 's-bahn', 'dresdner verkehr', 'muenchner'] },
+                    { name: 'Combustible y Peajes', type: 'variable', target: 150, patterns: ['benzinera', 'rausan', 'seitt', 'vasco aragonesa', 'castellana de autopistas', 'esclatoil', 'moeve', 'alfa energy', 'sidamon', 'cedipsa', 'area 103', 'plenergy', 'petroprix', 'buho gas', 'monegros', 'gallur'] },
+                    { name: 'Parking', type: 'variable', target: 45, patterns: ['parking', 'parq.', 'madrid movilidad', 'blinkay', 'pk carrer', 'indigo ciutat'] },
+                    { name: 'Coche (ITV y Taller)', type: 'sinking', target: 80, patterns: ['itv', 'taller reparacio', 'lavado suave', 'rquer'] },
+                    { name: 'Hoteles y Alojamiento', type: 'sinking', target: 200, patterns: ['aparto suittes', 'muralto', 'hotel', 'airbnb', 'apartamentos real', 'nuwave'] }
+                ]
+            },
+            {
+                name: 'Ocio y Restauración',
+                categories: [
+                    { name: 'Restaurantes y Bares', type: 'variable', target: 250, patterns: ['restaurante', 'restaurant', 'el lagar', 'lagar-madrid', 'kfc', 'pintxolari', 'casa paco', 'casa mono', 'casa telmo', 'alt heidelberg', 'catering', 'ribs', 'taberna', 'la mafia', 'pizzeria', 'la garnacha', 'la tasca', 'el lloc', 'maku', 'goin', 'chalito', 'cultura hostelera', 'trebol', 'brief atocha', 'dry martini', 'la pomarada', 'bistro', 'wirtshaus', 'lungomare', 'ballhaus', 'munchies', 'kebap'] },
+                    { name: 'Cine, Cultura y Música', type: 'variable', target: 90, patterns: ['cine', 'cinesa', 'mooby', 'tibidabo', 'screenbox', 'museum', 'museen', 'schloesserland', 'weisse flotte', 'camera musicae', 'audenis', 'hazen', 'orquesta', 'vip district'] }
+                ]
+            },
+            {
+                name: 'Compras y Tecnología',
+                categories: [
+                    { name: 'Grandes Almacenes y Hogar', type: 'variable', target: 220, patterns: ['el corte ingles', 'amazon', 'ikea', 'bazar', 'abacus', 'culinarium', 'estilografia', 'tecnologia', 'arbitrade', 'estupendu'] },
+                    { name: 'Ropa y Calzado', type: 'variable', target: 100, patterns: ['zara', 'primark', 'hm es', 'foot locker', 'decathlon'] },
+                    { name: 'Software y Suscripciones', type: 'fixed', target: 30, patterns: ['microsoft', 'google one', 'google*google'] }
+                ]
+            },
+            {
+                name: 'Educación, Profesional e Impuestos',
+                categories: [
+                    { name: 'Educación e Idiomas', type: 'fixed', target: 500, patterns: ['st peter', 'estudios reglados', 'hanyu trainlang'] },
+                    { name: 'Cuotas Profesionales', type: 'fixed', target: 40, patterns: ['cuota profesional', 'colegio de ingenieros'] },
+                    { name: 'Impuestos y Tasas', type: 'sinking', target: 150, patterns: ['impuestos', 'irpf', 'ajuntament', 'ayto madrid', 'taxdown', 'spriu'] },
+                    { name: 'Comisiones Bancarias', type: 'fixed', target: 10, patterns: ['comisiones cuenta'] }
+                ]
+            },
+            {
+                name: 'Ahorro e Inversión',
+                categories: [
+                    { name: 'Ahorro e Inversión', type: 'sinking', target: 300, patterns: ['revolut', 'bitstamp', 'interactive brokers'] }
+                ]
+            }
+        ];
+
         const engine = {
             _cache: null,
             invalidateCache: () => { engine._cache = null; },
@@ -656,31 +721,66 @@
                 }
                 return '';
             },
-            extractPayeeStem: (payee) => {
+            extractPayeeTokens: (payee) => {
                 const noise = new Set([
-                    'compra', 'compras', 'tarjeta', 'pago', 'pagos', 'recibo', 'adeudo', 'sepa',
+                    'compra', 'compras', 'tarj', 'tar', 'tarjeta', 'pago', 'pagos', 'recibo', 'adeudo', 'sepa',
                     'transferencia', 'traspaso', 'bizum', 'pos', 'tpv', 'cargo', 'abono', 'debito',
-                    'credito', 'domiciliacion', 'efectivo', 'cajero', 'comercio', 'establecimiento',
-                    'cuota', 'factura', 'liq', 'liquidacion', 'comision', 'intereses', 'retirada',
-                    'ingreso', 'nomina', 'devolucion', 'anula', 'anulacion', 'movimiento',
+                    'credito', 'domiciliacion', 'efectivo', 'cajero', 'automatico', 'reintegro',
+                    'comercio', 'establecimiento', 'cuota', 'factura', 'fact', 'liq', 'liquidacion',
+                    'comision', 'comisiones', 'intereses', 'retirada', 'ingreso', 'nomina', 'devolucion',
+                    'anul', 'anula', 'anulacion', 'movimiento', 'bonific', 'mant', 'cuenta', 'departam',
+                    'internet', 'virtual', 'app', 'sumup', 'subministrament', 'lote', 'lic', 'llic',
+                    'licencia', 'calle', 'carrer', 'placa', 'plaza', 'avenida', 'paseo', 'sant', 'santa',
+                    'san', 'joan', 'bosco', 'aribau', 'diagonal', 'princesa', 'gran', 'via', 'buen', 'suceso',
                     'with', 'card', 'from', 'to', 'the', 'and', 'por', 'del', 'los', 'las', 'una', 'uno',
                     'con', 'sin', 'para', 'espana', 'spain', 'eur', 'www', 'com', 'net', 'org',
-                    'sl', 'sa', 'sll', 'slu', 'sau', 'sc', 'ltd', 'inc', 'gmbh', 'bv',
-                    'barcelona', 'madrid', 'valencia', 'sevilla', 'bilbao', 'malaga', 'zaragoza'
+                    'sl', 'sa', 'sll', 'slu', 'sau', 'sc', 'scp', 'ltd', 'inc', 'gmbh', 'bv',
+                    'barcelona', 'madrid', 'valencia', 'sevilla', 'bilbao', 'malaga', 'zaragoza',
+                    'hospitalet', 'luxembourg', 'dublin', 'berlin', 'dresden', 'wien', 'muenchen',
+                    'munchen', 'calatayud', 'alfajarin', 'guadalajara', 'puertollano', 'lerma',
+                    'schoenefeld', 'provenza', 'prat', 'llobr', 'vallvidriera', 'almadrones'
                 ]);
                 let s = engine.normalizePayee(payee);
-                if (!s) return '';
-                // Quita fechas, horas, importes, asteriscos y códigos numéricos largos
+                if (!s) return [];
+                // Elimina máscaras de tarjeta (5402XXXXXXXX0038), fechas, horas, prefijos de TPV y números
                 s = s
+                    .replace(/\b\d{4}[x*]+\d{4}\b/g, ' ')
                     .replace(/\b\d{1,2}[\/\-.]\d{1,2}([\/\-.]\d{2,4})?\b/g, ' ')
                     .replace(/\b\d{1,2}:\d{2}(:\d{2})?\b/g, ' ')
+                    .replace(/\b(sq|sumup|spc|mol)\s*\*/g, ' ')
                     .replace(/[^a-z0-9\s]/g, ' ')
                     .replace(/\b\d+\b/g, ' ')
+                    .replace(/\b\w*[0-9]\w*\b/g, ' ')
                     .replace(/\s+/g, ' ')
                     .trim();
-                const tokens = s.split(' ').filter(tok => tok.length >= 3 && !noise.has(tok));
+                const unique = [];
+                const seen = new Set();
+                for (const tok of s.split(' ')) {
+                    if (tok.length < 3 || noise.has(tok) || seen.has(tok)) continue;
+                    seen.add(tok);
+                    unique.push(tok);
+                }
+                return unique;
+            },
+            extractPayeeStem: (payee) => {
+                const tokens = engine.extractPayeeTokens(payee);
                 if (tokens.length === 0) return '';
-                return tokens.slice(0, 2).join(' ');
+                return tokens[0];
+            },
+            matchBlueprintCategory: (payee) => {
+                const norm = engine.normalizePayee(payee);
+                if (!norm || typeof CATEGORY_BLUEPRINT === 'undefined') return null;
+                for (const grp of CATEGORY_BLUEPRINT) {
+                    for (const cat of grp.categories) {
+                        for (const pat of (cat.patterns || [])) {
+                            const np = engine.normalizePayee(pat);
+                            if (np && norm.includes(np)) {
+                                return { groupName: grp.name, categoryName: cat.name, type: cat.type, pattern: pat };
+                            }
+                        }
+                    }
+                }
+                return null;
             },
             discoverRuleSuggestions: (minCount = 2, minConsistency = 0.8) => {
                 const txs = (store.data?.transactions || []).filter(t => t.type !== 'transfer' && t.payee);
@@ -689,30 +789,61 @@
                     .map(r => engine.normalizePayee(r.pattern))
                     .filter(Boolean);
 
-                const isCoveredByRule = (stem) => {
-                    const norm = engine.normalizePayee(stem);
+                const isCoveredByRule = (pat) => {
+                    const norm = engine.normalizePayee(pat);
                     return existingPats.some(p => norm.includes(p) || p.includes(norm));
                 };
 
-                const catGroups = {};
-                const uncatGroups = {};
-
+                // Contar frecuencia de cada palabra/parte individual a través de TODOS los movimientos no cubiertos
+                const tokenStats = {};
+                const uncoveredTxs = [];
                 for (const t of txs) {
                     if (engine.suggestCategory(t.payee)) continue;
-                    const stem = engine.extractPayeeStem(t.payee);
-                    if (!stem || stem.length < 3 || isCoveredByRule(stem)) continue;
-
-                    if (t.categoryId && idx.categoryMap[t.categoryId]) {
-                        if (!catGroups[stem]) catGroups[stem] = { stem, total: 0, byCat: {}, samplePayees: new Set() };
-                        catGroups[stem].total++;
-                        catGroups[stem].byCat[t.categoryId] = (catGroups[stem].byCat[t.categoryId] || 0) + 1;
-                        if (catGroups[stem].samplePayees.size < 3) catGroups[stem].samplePayees.add(t.payee.trim());
-                    } else {
-                        if (!uncatGroups[stem]) uncatGroups[stem] = { stem, total: 0, samplePayees: new Set() };
-                        uncatGroups[stem].total++;
-                        if (uncatGroups[stem].samplePayees.size < 3) uncatGroups[stem].samplePayees.add(t.payee.trim());
+                    const tokens = engine.extractPayeeTokens(t.payee);
+                    if (tokens.length === 0) continue;
+                    uncoveredTxs.push({ t, tokens });
+                    for (const tok of tokens) {
+                        if (!tokenStats[tok]) tokenStats[tok] = { tok, total: 0, catTotal: 0, uncatTotal: 0, byCat: {}, samplePayees: new Set() };
+                        const st = tokenStats[tok];
+                        st.total++;
+                        if (t.categoryId && idx.categoryMap[t.categoryId]) {
+                            st.catTotal++;
+                            st.byCat[t.categoryId] = (st.byCat[t.categoryId] || 0) + 1;
+                        } else {
+                            st.uncatTotal++;
+                        }
+                        if (st.samplePayees.size < 3) st.samplePayees.add(t.payee.trim());
                     }
                 }
+
+                // Elegir para cada movimiento su token más repetido (ej. "CONDIS GOSSOL" -> "condis", "ALDI ARGUELLES" -> "aldi")
+                const catGroups = {};
+                const uncatGroups = {};
+                for (const { t, tokens } of uncoveredTxs) {
+                    let bestTok = tokens[0];
+                    let bestCount = -1;
+                    for (const tok of tokens) {
+                        const c = tokenStats[tok]?.total || 0;
+                        if (c > bestCount) { bestCount = c; bestTok = tok; }
+                    }
+                    if (!bestTok || bestTok.length < 3 || isCoveredByRule(bestTok)) continue;
+                    if (t.categoryId && idx.categoryMap[t.categoryId]) {
+                        if (!catGroups[bestTok]) catGroups[bestTok] = { stem: bestTok, total: 0, byCat: {}, samplePayees: new Set() };
+                        catGroups[bestTok].total++;
+                        catGroups[bestTok].byCat[t.categoryId] = (catGroups[bestTok].byCat[t.categoryId] || 0) + 1;
+                        if (catGroups[bestTok].samplePayees.size < 3) catGroups[bestTok].samplePayees.add(t.payee.trim());
+                    } else {
+                        if (!uncatGroups[bestTok]) uncatGroups[bestTok] = { stem: bestTok, total: 0, samplePayees: new Set() };
+                        uncatGroups[bestTok].total++;
+                        if (uncatGroups[bestTok].samplePayees.size < 3) uncatGroups[bestTok].samplePayees.add(t.payee.trim());
+                    }
+                }
+
+                const findCatIdByName = (catName) => {
+                    const n = engine.normalizePayee(catName);
+                    const found = (store.data?.categories || []).find(c => engine.normalizePayee(c.name) === n);
+                    return found ? found.id : '';
+                };
 
                 const fromCategorized = [];
                 const seenStems = new Set();
@@ -738,9 +869,11 @@
                 const fromUncategorized = [];
                 for (const g of Object.values(uncatGroups)) {
                     if (seenStems.has(g.stem) || g.total < minCount) continue;
+                    const bp = engine.matchBlueprintCategory(g.samples.values().next().value || g.stem);
                     fromUncategorized.push({
                         pattern: g.stem,
-                        categoryId: '',
+                        categoryId: bp ? findCatIdByName(bp.categoryName) : '',
+                        blueprintHint: bp ? `${bp.groupName} → ${bp.categoryName}` : '',
                         count: g.total,
                         pct: 0,
                         matchUncatCount: g.total,
@@ -750,8 +883,8 @@
                 fromUncategorized.sort((a, b) => b.count - a.count);
 
                 return {
-                    fromCategorized: fromCategorized.slice(0, 20),
-                    fromUncategorized: fromUncategorized.slice(0, 20)
+                    fromCategorized: fromCategorized.slice(0, 25),
+                    fromUncategorized: fromUncategorized.slice(0, 25)
                 };
             },
             getIndex: () => {
@@ -2372,8 +2505,11 @@
                                     <h2 class="text-lg font-bold text-gray-800">Estructura Presupuestaria</h2>
                                     <p class="text-sm text-gray-500">Configura los sobres y grupos YNAB.</p>
                                 </div>
-                                <div class="flex items-center gap-2">
+                                <div class="flex flex-wrap items-center gap-2">
                                     ${toggleAllGrpsBtn}
+                                    <button type="button" onclick="settingsApp.openBlueprintModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-sm shadow-sm transition">
+                                        <i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Plantilla sugerida
+                                    </button>
                                     <button onclick="settingsApp.openGroupModal()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm shadow-sm transition">
                                         <i class="fa-solid fa-folder-plus mr-2"></i>Nuevo Grupo
                                     </button>
@@ -2528,6 +2664,110 @@
                 store.save();
                 app.render();
             },
+            openBlueprintModal: () => {
+                const norm = engine.normalizePayee;
+                const existingGrpNames = new Set((store.data.categoryGroups || []).map(g => norm(g.name)));
+                const existingCatNames = new Set((store.data.categories || []).map(c => norm(c.name)));
+                const existingRulePats = new Set((store.data.payeeRules || []).map(r => norm(r.pattern)));
+
+                let newGrps = 0, newCats = 0, newRules = 0;
+                const cards = CATEGORY_BLUEPRINT.map(grp => {
+                    const grpIsNew = !existingGrpNames.has(norm(grp.name));
+                    if (grpIsNew) newGrps++;
+                    const catRows = grp.categories.map(cat => {
+                        const catIsNew = !existingCatNames.has(norm(cat.name));
+                        if (catIsNew) newCats++;
+                        const pendingPats = (cat.patterns || []).filter(p => !existingRulePats.has(norm(p)));
+                        newRules += pendingPats.length;
+                        const typeLabel = cat.type === 'fixed' ? 'Fijo' : (cat.type === 'variable' ? 'Variable' : 'Fondo');
+                        const badgeCls = cat.type === 'fixed' ? 'bg-purple-100 text-purple-700' : (cat.type === 'variable' ? 'bg-blue-100 text-blue-700' : 'bg-orange-100 text-orange-700');
+                        return `<div class="flex flex-wrap items-center justify-between gap-2 py-1.5 border-b border-gray-100 last:border-0 text-xs">
+                            <div class="flex items-center gap-2">
+                                <span class="${catIsNew ? 'text-gray-900 font-medium' : 'text-gray-400'}">${escapeHtml(cat.name)}</span>
+                                <span class="text-[9px] px-1.5 py-0.5 rounded-full uppercase font-bold ${badgeCls}">${typeLabel}</span>
+                                ${catIsNew ? '' : `<span class="text-[10px] text-emerald-600">(ya existe)</span>`}
+                            </div>
+                            <span class="text-[10px] text-gray-500">${pendingPats.length > 0 ? `+${pendingPats.length} regla${pendingPats.length === 1 ? '' : 's'}` : 'reglas al día'}</span>
+                        </div>`;
+                    }).join('');
+                    return `<div class="border border-gray-200 rounded-xl overflow-hidden">
+                        <div class="bg-gray-50 px-3.5 py-2 border-b border-gray-200 flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase text-gray-700">${escapeHtml(grp.name)}</span>
+                            ${grpIsNew ? `<span class="text-[10px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-full">Nuevo</span>` : `<span class="text-[10px] text-gray-400">Ya existe</span>`}
+                        </div>
+                        <div class="px-3.5 py-1.5 bg-white">${catRows}</div>
+                    </div>`;
+                }).join('');
+
+                const body = `<div class="space-y-4">
+                    <div class="text-xs text-gray-600 bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 leading-relaxed">
+                        Esta plantilla añade únicamente lo que falta (<strong>no borra ni sobrescribe</strong> tus grupos, categorías ni reglas actuales):
+                        <div class="mt-1.5 flex flex-wrap gap-3 font-semibold text-indigo-800">
+                            <span>+${newGrps} grupo${newGrps === 1 ? '' : 's'}</span>
+                            <span>+${newCats} categoría${newCats === 1 ? '' : 's'}</span>
+                            <span>+${newRules} regla${newRules === 1 ? '' : 's'} por palabra clave</span>
+                        </div>
+                    </div>
+                    <div class="space-y-2.5 max-h-[52vh] overflow-y-auto pr-1">${cards}</div>
+                </div>`;
+
+                const footer = `
+                    <button type="button" onclick="ui.closeModal()" class="px-3.5 py-2 border rounded-lg text-xs font-semibold">Cancelar</button>
+                    <button type="button" onclick="settingsApp.applyBlueprint(false)" class="px-3.5 py-2 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold">Solo crear estructura</button>
+                    <button type="button" onclick="settingsApp.applyBlueprint(true)" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold">Crear y aplicar a sin cat.</button>`;
+                ui.showModal('Plantilla de Grupos, Categorías y Reglas', body, footer, 'max-w-3xl');
+            },
+            applyBlueprint: (applyExisting = false) => {
+                const norm = engine.normalizePayee;
+                if (!Array.isArray(store.data.categoryGroups)) store.data.categoryGroups = [];
+                if (!Array.isArray(store.data.categories)) store.data.categories = [];
+                if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+
+                store.pushUndo('Cargar plantilla de categorías y reglas');
+                let addedGrps = 0, addedCats = 0, addedRules = 0;
+
+                for (const bpGrp of CATEGORY_BLUEPRINT) {
+                    let grp = store.data.categoryGroups.find(g => norm(g.name) === norm(bpGrp.name));
+                    if (!grp) {
+                        grp = { id: generateId(), name: bpGrp.name };
+                        store.data.categoryGroups.push(grp);
+                        addedGrps++;
+                    }
+                    for (const bpCat of bpGrp.categories) {
+                        let cat = store.data.categories.find(c => norm(c.name) === norm(bpCat.name));
+                        if (!cat) {
+                            cat = { id: generateId(), groupId: grp.id, name: bpCat.name, type: bpCat.type, target: bpCat.target || 0 };
+                            store.data.categories.push(cat);
+                            addedCats++;
+                        }
+                        for (const pat of (bpCat.patterns || [])) {
+                            const np = norm(pat);
+                            if (!np) continue;
+                            const exists = store.data.payeeRules.some(r => norm(r.pattern) === np);
+                            if (!exists) {
+                                store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: cat.id });
+                                addedRules++;
+                            }
+                        }
+                    }
+                }
+
+                let appliedCount = 0;
+                if (applyExisting) {
+                    const matches = store.data.transactions
+                        .filter(t => t.type !== 'transfer' && !t.categoryId)
+                        .map(t => ({ t, sug: engine.suggestCategory(t.payee) }))
+                        .filter(x => x.sug);
+                    matches.forEach(x => { x.t.categoryId = x.sug; });
+                    appliedCount = matches.length;
+                }
+
+                store.save();
+                ui.closeModal();
+                app.render();
+                const summary = `+${addedGrps} grupos, +${addedCats} categorías, +${addedRules} reglas` + (applyExisting ? ` · ${appliedCount} mvtos categorizados` : '');
+                ui.showToast(`Plantilla aplicada (${summary})`, 'success');
+            },
             openRuleSuggestions: () => {
                 const { fromCategorized, fromUncategorized } = engine.discoverRuleSuggestions(2, 0.8);
                 const buildCatOptions = (selId) =>
@@ -2539,7 +2779,7 @@
                     return list.map((s, i) => {
                         const rowId = `${prefix}-${i}`;
                         const meta = requireSelect
-                            ? `${s.count} mvto${s.count === 1 ? '' : 's'} sin categoría`
+                            ? `${s.count} mvto${s.count === 1 ? '' : 's'} sin categoría${s.blueprintHint ? ` · <span class="text-indigo-600 font-medium">${escapeHtml(s.blueprintHint)}</span>` : ''}`
                             : `${s.count} mvto${s.count === 1 ? '' : 's'} · ${s.pct}% consistente${s.matchUncatCount > 0 ? ` · <strong class="text-amber-700">${s.matchUncatCount} sin cat.</strong>` : ''}`;
                         const sampleTitle = escapeHtml((s.samples || []).join(' | '));
                         return `<div class="p-3 bg-gray-50/70 border border-gray-200 rounded-xl space-y-2">
