@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zerobudget-v0.5.6';
+const CACHE_NAME = 'zerobudget-v0.5.7';
 
 // Archivos estáticos a cachear para modo offline
 const ASSETS_TO_CACHE = [
