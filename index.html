@@ -42,7 +42,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.4.0</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.0</span>
                 </h1>
             </div>
             
@@ -80,6 +80,7 @@
                     <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm">Presupuesto</button>
                     <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Transacciones</button>
                     <button onclick="app.setTab('reports')" id="tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
+                    <button onclick="app.setTab('advisor')" id="tab-advisor" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-lightbulb mr-1"></i>Asesor</button>
                     <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Cuentas</button>
                     <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Ajustes y Reglas</button>
                     <button onclick="app.setTab('data')" id="tab-data" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Base de Datos</button>
@@ -495,9 +496,10 @@
                     transactions: [],
                     payeeRules: [],
                     reviews: [],
+                    recurringItems: [],
                     allocations: { [tm]: { 'cat_1': 1000, 'cat_2': 450 } },
                     expectedIncome: {},
-                    settings: { lastReconciled: `${tm}-01`, currentMonth: tm, isAdmin: true, activeTab: 'settings', lastModified: Date.now(), schemaVersion: 2 }
+                    settings: { lastReconciled: `${tm}-01`, currentMonth: tm, isAdmin: true, activeTab: 'settings', lastModified: Date.now(), schemaVersion: 3 }
                 };
             }
         };
@@ -732,8 +734,9 @@
                     if (!store.data.expectedIncome) store.data.expectedIncome = {};
                     if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
                     if (!Array.isArray(store.data.reviews)) store.data.reviews = [];
+                    if (!Array.isArray(store.data.recurringItems)) store.data.recurringItems = [];
                     if (!store.data.settings) store.data.settings = {};
-                    store.data.settings.schemaVersion = 2;
+                    store.data.settings.schemaVersion = 3;
                     // Adaptación retroactiva
                     store.data.categories.forEach(c => {
                         if (c.targetDate === undefined) c.targetDate = null;
@@ -802,7 +805,7 @@
                 if (isAdmin) {
                     document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
                     document.getElementById('admin-subnav').classList.remove('hidden');
-                    ['budget', 'transactions', 'reports', 'accounts', 'settings', 'data', 'help'].forEach(t => {
+                    ['budget', 'transactions', 'reports', 'advisor', 'accounts', 'settings', 'data', 'help'].forEach(t => {
                         const el = document.getElementById(`tab-${t}`);
                         if (!el) return;
                         if(store.data.settings.activeTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
@@ -811,6 +814,7 @@
                     if(store.data.settings.activeTab === 'budget') app.renderAdminBudget();
                     else if(store.data.settings.activeTab === 'transactions') app.renderAdminTransactions();
                     else if(store.data.settings.activeTab === 'reports') reportsApp.render();
+                    else if(store.data.settings.activeTab === 'advisor') advisorApp.render();
                     else if(store.data.settings.activeTab === 'accounts') app.renderAdminAccounts();
                     else if(store.data.settings.activeTab === 'settings') settingsApp.renderAdminSettings();
                     else if(store.data.settings.activeTab === 'data') app.renderAdminData();
@@ -2004,7 +2008,16 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>6. Base de Datos y CSV Inteligente</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-lightbulb text-amber-500 mr-1.5"></i>6. Asesor y Previsión 12m</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>Calcula tu <strong>Fondo de Emergencia</strong> en meses de gasto medio y alerta si baja de 3 meses.</li>
+                                        <li><strong>Previsión a 12 meses:</strong> combina tus <em>Ingresos y Gastos Recurrentes</em> (mensuales, trimestrales o anuales) con tu media histórica en 3 escenarios: <em>Base</em>, <em>Conservador (+12% gastos)</em> y <em>Optimizado</em>.</li>
+                                        <li><strong>Simulador «¿Qué pasaría si…?»:</strong> mueve los controles de ahorro extra, reducción de variables o gasto extraordinario para ver al instante el impacto anual en liquidez.</li>
+                                        <li><strong>Recomendaciones y suscripciones:</strong> propone ajustar metas desviadas en un clic, alerta objetivos con fecha retrasados y detecta cargos periódicos repetidos (×12 €/año).</li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2 md:col-span-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>7. Base de Datos y CSV Inteligente</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li>Sube un archivo <code>.csv</code> o pega el texto del banco (admite <code>;</code>, tabulador o <code>,</code>, importes como <code>1.234,56</code> y columnas separadas <em>Cargo/Abono</em>).</li>
                                         <li>En la <strong>previsualización</strong>, las filas repetidas aparecen en ámbar y <strong>desmarcadas automáticamente</strong> para evitar duplicados. Puedes corregir categorías antes de confirmar.</li>
@@ -2529,6 +2542,495 @@
                         },
                         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { y: { beginAtZero: true } } }
                     }));
+                }
+            }
+        };
+
+        // --- ADVISOR & FORECAST ENGINE (100% local, transparente y explicable) ---
+        const advisor = {
+            getHistoricalAverages: (monthsBack = 6) => {
+                const idx = engine.getIndex();
+                const allMonths = idx.sortedMonths.filter(m => {
+                    return (store.data?.transactions || []).some(t => t.type !== 'transfer' && t.date?.startsWith(m));
+                });
+                const months = allMonths.slice(-monthsBack);
+                if (months.length === 0) {
+                    return { avgIncome: 0, avgExpense: 0, avgVarExpense: 0, monthsUsed: 0, byCategory: {} };
+                }
+                let totalIn = 0, totalOut = 0, totalVarOut = 0;
+                const byCategory = {};
+                const varCats = new Set((store.data?.categories || []).filter(c => c.type === 'variable').map(c => c.id));
+                for (const t of (store.data?.transactions || [])) {
+                    if (t.type === 'transfer') continue;
+                    const m = t.date?.substring(0, 7);
+                    if (!months.includes(m)) continue;
+                    const amt = Number(t.amount) || 0;
+                    if (amt > 0) totalIn += amt;
+                    else if (amt < 0) {
+                        const mag = Math.abs(amt);
+                        totalOut += mag;
+                        if (varCats.has(t.categoryId) || !t.categoryId) totalVarOut += mag;
+                        if (t.categoryId) byCategory[t.categoryId] = (byCategory[t.categoryId] || 0) + mag;
+                    }
+                }
+                const n = months.length;
+                Object.keys(byCategory).forEach(k => { byCategory[k] = roundMoney(byCategory[k] / n); });
+                return {
+                    avgIncome: roundMoney(totalIn / n),
+                    avgExpense: roundMoney(totalOut / n),
+                    avgVarExpense: roundMoney(totalVarOut / n),
+                    monthsUsed: n,
+                    byCategory
+                };
+            },
+            getCurrentLiquidity: () => {
+                let liq = 0, debt = 0;
+                for (const a of (store.data?.accounts || [])) {
+                    const b = engine.getAccountBalance(a.id);
+                    if (a.type === 'credit') debt += b;
+                    else liq += b;
+                }
+                return { liquidity: roundMoney(liq), debt: roundMoney(debt), netWorth: roundMoney(liq + debt) };
+            },
+            getEmergencyFundMetrics: () => {
+                const { liquidity } = advisor.getCurrentLiquidity();
+                const hist = advisor.getHistoricalAverages(6);
+                const avgMonthlyExpense = hist.avgExpense > 0
+                    ? hist.avgExpense
+                    : roundMoney((store.data?.categories || []).reduce((s, c) => s + (c.targetDate ? 0 : (Number(c.target) || 0)), 0));
+                const monthsCovered = avgMonthlyExpense > 0 ? Math.max(0, roundMoney(liquidity / avgMonthlyExpense)) : 0;
+                const target3 = roundMoney(avgMonthlyExpense * 3);
+                const target6 = roundMoney(avgMonthlyExpense * 6);
+                const gapTo3 = Math.max(0, roundMoney(target3 - liquidity));
+                return { liquidity, avgMonthlyExpense, monthsCovered, target3, target6, gapTo3 };
+            },
+            detectSubscriptions: () => {
+                const groups = {};
+                for (const t of (store.data?.transactions || [])) {
+                    if (t.type === 'transfer' || (Number(t.amount) || 0) >= 0) continue;
+                    const norm = engine.normalizePayee(t.payee);
+                    if (!norm || !t.date) continue;
+                    const m = t.date.substring(0, 7);
+                    if (!groups[norm]) groups[norm] = { payee: t.payee.trim(), months: new Set(), amounts: [], categoryId: t.categoryId || null };
+                    groups[norm].months.add(m);
+                    groups[norm].amounts.push(Math.abs(Number(t.amount)));
+                }
+                const subs = [];
+                for (const g of Object.values(groups)) {
+                    if (g.months.size < 2) continue;
+                    const minA = Math.min(...g.amounts), maxA = Math.max(...g.amounts);
+                    if (minA <= 0) continue;
+                    // Importe muy estable (variación < 5%) sugiere suscripción o cuota fija
+                    if (maxA / minA < 1.05) {
+                        const avgMonthly = roundMoney(g.amounts.reduce((a, b) => a + b, 0) / g.amounts.length);
+                        subs.push({
+                            payee: g.payee,
+                            monthsCount: g.months.size,
+                            avgMonthly,
+                            annualCost: roundMoney(avgMonthly * 12),
+                            categoryId: g.categoryId
+                        });
+                    }
+                }
+                return subs.sort((a, b) => b.annualCost - a.annualCost);
+            },
+            getRecommendations: (currentMonth = store.data?.settings?.currentMonth || getMonthString(new Date())) => {
+                const recs = [];
+                const ef = advisor.getEmergencyFundMetrics();
+                const hist = advisor.getHistoricalAverages(6);
+                const burn = analytics.getMonthlyBurnRate(currentMonth);
+
+                // 1. Fondo de emergencia
+                if (ef.avgMonthlyExpense > 0) {
+                    if (ef.monthsCovered < 3) {
+                        recs.push({
+                            severity: 'high',
+                            icon: 'fa-shield-halved',
+                            title: `Fondo de emergencia bajo (${ef.monthsCovered} meses cubiertos)`,
+                            detail: `Tu liquidez actual (${formatCurrency(ef.liquidity)}) cubre menos de 3 meses de gasto medio (${formatCurrency(ef.avgMonthlyExpense)}/mes). Faltan ${formatCurrency(ef.gapTo3)} para alcanzar el colchón mínimo recomendado de 3 meses.`
+                        });
+                    } else if (ef.monthsCovered < 6) {
+                        recs.push({
+                            severity: 'medium',
+                            icon: 'fa-shield-halved',
+                            title: `Colchón en construcción (${ef.monthsCovered} meses)`,
+                            detail: `Tienes cubierto el mínimo de 3 meses. Seguir aportando hacia ${formatCurrency(ef.target6)} (6 meses) dará máxima tranquilidad familiar.`
+                        });
+                    } else {
+                        recs.push({
+                            severity: 'good',
+                            icon: 'fa-circle-check',
+                            title: `Fondo de emergencia sólido (${ef.monthsCovered} meses)`,
+                            detail: `Tu liquidez (${formatCurrency(ef.liquidity)}) supera los 6 meses de gasto medio. Puedes priorizar objetivos a largo plazo o ahorro estratégico.`
+                        });
+                    }
+                }
+
+                // 2. Desviaciones recurrentes vs meta
+                if (hist.monthsUsed >= 1) {
+                    for (const c of (store.data?.categories || [])) {
+                        if (c.targetDate) continue;
+                        const avg = hist.byCategory[c.id] || 0;
+                        const target = Number(c.target) || 0;
+                        if (target > 0 && avg > target * 1.1 && (avg - target) >= 15) {
+                            const suggested = Math.ceil(avg / 5) * 5;
+                            recs.push({
+                                severity: 'medium',
+                                icon: 'fa-scale-unbalanced',
+                                title: `Meta ajustada en «${c.name}»`,
+                                detail: `En los últimos ${hist.monthsUsed} mes(es) promediaste ${formatCurrency(avg)}/mes frente a una meta de ${formatCurrency(target)} (+${formatCurrency(roundMoney(avg - target))}).`,
+                                actionLabel: `Ajustar meta a ${formatCurrency(suggested)}`,
+                                catId: c.id,
+                                newTarget: suggested
+                            });
+                        }
+                    }
+                }
+
+                // 3. Objetivos con fecha
+                for (const c of (store.data?.categories || [])) {
+                    if (!c.targetDate || !c.targetDate.includes('-')) continue;
+                    const req = engine.getMonthlyTarget(c, currentMonth);
+                    const assigned = Number(store.data?.allocations?.[currentMonth]?.[c.id]) || 0;
+                    if (req > 0 && assigned < req - 1) {
+                        const diff = roundMoney(req - assigned);
+                        recs.push({
+                            severity: 'high',
+                            icon: 'fa-bullseye',
+                            title: `Objetivo «${c.name}» requiere +${formatCurrency(diff)} este mes`,
+                            detail: `Para llegar a ${formatCurrency(c.target)} en ${c.targetDate}, conviene asignar ${formatCurrency(req)}/mes (ahora tienes ${formatCurrency(assigned)}).`
+                        });
+                    }
+                }
+
+                // 4. Ritmo mensual en variables
+                if (burn.targetTotal > 0 && burn.pctSpent > burn.pctElapsed + 12) {
+                    recs.push({
+                        severity: 'medium',
+                        icon: 'fa-gauge-high',
+                        title: `Ritmo acelerado en variables (${burn.pctSpent}% vs ${burn.pctElapsed}% del mes)`,
+                        detail: `Has consumido ${formatCurrency(burn.spentSoFar)} de ${formatCurrency(burn.targetTotal)} en categorías variables. Conviene moderar compras discrecionales hasta el próximo corte.`
+                    });
+                }
+
+                // 5. Suscripciones detectadas
+                const subs = advisor.detectSubscriptions();
+                if (subs.length > 0) {
+                    const totalAnnual = roundMoney(subs.reduce((s, x) => s + x.annualCost, 0));
+                    recs.push({
+                        severity: 'medium',
+                        icon: 'fa-repeat',
+                        title: `${subs.length} cargo(s) periódico(s) detectado(s)`,
+                        detail: `Representan unos ${formatCurrency(totalAnnual)}/año (${formatCurrency(roundMoney(totalAnnual / 12))}/mes). Revisa abajo si todos siguen siendo necesarios.`
+                    });
+                }
+
+                return recs;
+            },
+            getCashflowForecast: (monthsAhead = 12, startMonth = store.data?.settings?.currentMonth || getMonthString(new Date()), whatIf = {}) => {
+                const { liquidity } = advisor.getCurrentLiquidity();
+                const hist = advisor.getHistoricalAverages(6);
+                const recurring = (store.data?.recurringItems || []).filter(r => r.active !== false);
+                const hasRecIncome = recurring.some(r => (Number(r.amount) || 0) > 0);
+                const hasRecExpense = recurring.some(r => (Number(r.amount) || 0) < 0);
+
+                const extraMonthlySaving = Number(whatIf.extraMonthlySaving) || 0;
+                const varReducePct = Math.max(0, Math.min(50, Number(whatIf.varReducePct) || 0));
+                const oneOffAmount = Math.max(0, Number(whatIf.oneOffAmount) || 0);
+                const oneOffMonthIndex = Number.isInteger(whatIf.oneOffMonthIndex) ? whatIf.oneOffMonthIndex : 2;
+
+                const [sy, sm] = startMonth.split('-').map(Number);
+                const months = [], base = [], conservative = [], optimized = [], valleyMonths = [];
+                let rBase = liquidity, rCons = liquidity, rOpt = liquidity;
+
+                for (let i = 1; i <= monthsAhead; i++) {
+                    const dt = new Date(sy, sm - 1 + i, 1);
+                    const mStr = getMonthString(dt);
+                    const mNum = dt.getMonth() + 1;
+                    months.push(mStr);
+
+                    let recIn = 0, recOut = 0;
+                    for (const item of recurring) {
+                        const anchor = parseInt(item.monthOfYear, 10) || 1;
+                        let applies = false;
+                        if (item.frequency === 'monthly') applies = true;
+                        else if (item.frequency === 'quarterly') applies = ((mNum - anchor + 12) % 3) === 0;
+                        else if (item.frequency === 'annual') applies = mNum === anchor;
+                        if (!applies) continue;
+                        const amt = Number(item.amount) || 0;
+                        if (amt > 0) recIn += amt;
+                        else recOut += Math.abs(amt);
+                    }
+
+                    const baseIn = hasRecIncome ? recIn : hist.avgIncome;
+                    const baseVar = hist.avgVarExpense;
+                    const baseOut = hasRecExpense ? (recOut + baseVar) : hist.avgExpense;
+
+                    const deltaBase = baseIn - baseOut;
+                    const deltaCons = (baseIn * 0.98) - (baseOut * 1.12);
+                    const oneOff = (i - 1) === oneOffMonthIndex ? oneOffAmount : 0;
+                    const varSavings = baseVar * (varReducePct / 100);
+                    const deltaOpt = baseIn - baseOut + varSavings + extraMonthlySaving - oneOff;
+
+                    rBase = roundMoney(rBase + deltaBase);
+                    rCons = roundMoney(rCons + deltaCons);
+                    rOpt = roundMoney(rOpt + deltaOpt);
+
+                    base.push(rBase);
+                    conservative.push(rCons);
+                    optimized.push(rOpt);
+                    if (rBase < 0 || rCons < 0) valleyMonths.push(mStr);
+                }
+
+                return {
+                    months, base, conservative, optimized, valleyMonths,
+                    startLiquidity: liquidity,
+                    endBase: base[base.length - 1] ?? liquidity,
+                    endCons: conservative[conservative.length - 1] ?? liquidity,
+                    endOpt: optimized[optimized.length - 1] ?? liquidity,
+                    optGain: roundMoney((optimized[optimized.length - 1] ?? liquidity) - (base[base.length - 1] ?? liquidity)),
+                    usedRecurringIncome: hasRecIncome,
+                    usedRecurringExpense: hasRecExpense
+                };
+            }
+        };
+
+        // --- SUBMODULE: ASESOR FINANCIERO VIRTUAL Y PREVISIÓN 12M ---
+        const advisorApp = {
+            _whatIf: { extraMonthlySaving: 0, varReducePct: 0, oneOffAmount: 0, oneOffMonthIndex: 2 },
+            _chart: null,
+            destroyChart: () => {
+                if (advisorApp._chart) { try { advisorApp._chart.destroy(); } catch {} advisorApp._chart = null; }
+            },
+            applyTarget: (catId, newTarget) => {
+                const c = store.data.categories.find(x => x.id === catId);
+                if (!c) return;
+                c.target = newTarget;
+                store.save();
+                ui.showToast(`Meta de «${c.name}» actualizada a ${formatCurrency(newTarget)}`, 'success');
+                advisorApp.render();
+            },
+            updateWhatIf: (key, val) => {
+                advisorApp._whatIf[key] = Number(val) || 0;
+                advisorApp.updateChartOnly();
+            },
+            addRecurring: () => {
+                const name = (document.getElementById('rec-name')?.value || '').trim();
+                const amount = roundMoney(parseFloat(document.getElementById('rec-amount')?.value));
+                const frequency = document.getElementById('rec-freq')?.value || 'monthly';
+                const monthOfYear = parseInt(document.getElementById('rec-month')?.value || '1', 10);
+                if (!name || isNaN(amount) || amount === 0) return ui.showToast('Indica concepto e importe ≠ 0', 'error');
+                if (!Array.isArray(store.data.recurringItems)) store.data.recurringItems = [];
+                store.data.recurringItems.push({ id: generateId(), name, amount, frequency, monthOfYear, active: true });
+                store.save();
+                advisorApp.render();
+                ui.showToast('Previsión recurrente añadida', 'success');
+            },
+            toggleRecurring: (id) => {
+                const it = (store.data.recurringItems || []).find(r => r.id === id);
+                if (it) { it.active = it.active === false; store.save(); advisorApp.render(); }
+            },
+            deleteRecurring: (id) => {
+                store.data.recurringItems = (store.data.recurringItems || []).filter(r => r.id !== id);
+                store.save();
+                advisorApp.render();
+            },
+            updateChartOnly: () => {
+                const fc = advisor.getCashflowForecast(12, store.data.settings.currentMonth, advisorApp._whatIf);
+                const lblExtra = document.getElementById('wi-extra-val');
+                const lblVar = document.getElementById('wi-var-val');
+                const lblOne = document.getElementById('wi-one-val');
+                const lblGain = document.getElementById('wi-gain-val');
+                const lblEndOpt = document.getElementById('kpi-end-opt');
+                if (lblExtra) lblExtra.innerText = `+${formatCurrency(advisorApp._whatIf.extraMonthlySaving)}/mes`;
+                if (lblVar) lblVar.innerText = `-${advisorApp._whatIf.varReducePct}%`;
+                if (lblOne) lblOne.innerText = formatCurrency(advisorApp._whatIf.oneOffAmount);
+                if (lblGain) lblGain.innerText = `${fc.optGain >= 0 ? '+' : ''}${formatCurrency(fc.optGain)}`;
+                if (lblEndOpt) lblEndOpt.innerText = formatCurrency(fc.endOpt);
+
+                if (advisorApp._chart) {
+                    advisorApp._chart.data.datasets[0].data = fc.base;
+                    advisorApp._chart.data.datasets[1].data = fc.conservative;
+                    advisorApp._chart.data.datasets[2].data = fc.optimized;
+                    advisorApp._chart.update();
+                }
+            },
+            render: () => {
+                advisorApp.destroyChart();
+                const ef = advisor.getEmergencyFundMetrics();
+                const subs = advisor.detectSubscriptions();
+                const recs = advisor.getRecommendations(store.data.settings.currentMonth);
+                const fc = advisor.getCashflowForecast(12, store.data.settings.currentMonth, advisorApp._whatIf);
+                const subsAnnual = roundMoney(subs.reduce((s, x) => s + x.annualCost, 0));
+                const freqLabels = { monthly: 'Mensual', quarterly: 'Trimestral', annual: 'Anual' };
+                const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                const chartFallback = typeof Chart === 'undefined';
+
+                const recHtml = recs.map(r => {
+                    const styles = r.severity === 'high'
+                        ? 'bg-red-50 border-red-200 text-red-900'
+                        : (r.severity === 'good' ? 'bg-emerald-50 border-emerald-200 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900');
+                    const btn = r.actionLabel
+                        ? `<button onclick="advisorApp.applyTarget('${r.catId}', ${r.newTarget})" class="mt-2 px-3 py-1 bg-white border border-gray-300 hover:bg-gray-50 rounded-lg text-xs font-semibold text-gray-800">${escapeHtml(r.actionLabel)}</button>`
+                        : '';
+                    return `<div class="border rounded-xl p-3.5 ${styles} flex gap-3 items-start">
+                        <i class="fa-solid ${r.icon} mt-0.5 shrink-0"></i>
+                        <div class="text-xs leading-relaxed">
+                            <div class="font-bold text-sm">${escapeHtml(r.title)}</div>
+                            <p class="opacity-90 mt-0.5">${escapeHtml(r.detail)}</p>
+                            ${btn}
+                        </div>
+                    </div>`;
+                }).join('');
+
+                const recItems = store.data.recurringItems || [];
+                const recRows = recItems.length === 0
+                    ? `<div class="text-xs text-gray-400 italic py-3">Sin elementos recurrentes. Mientras tanto, la previsión usa tu media histórica de los últimos 6 meses.</div>`
+                    : recItems.map(it => `
+                        <div class="flex flex-wrap justify-between items-center gap-2 py-2 border-b border-gray-100 last:border-0 text-xs ${it.active === false ? 'opacity-45' : ''}">
+                            <div class="flex items-center gap-2">
+                                <input type="checkbox" ${it.active !== false ? 'checked' : ''} onchange="advisorApp.toggleRecurring('${it.id}')" class="text-emerald-600">
+                                <span class="font-semibold text-gray-800">${escapeHtml(it.name)}</span>
+                                <span class="bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded text-[10px]">${freqLabels[it.frequency] || 'Mensual'}${it.frequency !== 'monthly' ? ` (${monthNames[(it.monthOfYear || 1) - 1]})` : ''}</span>
+                            </div>
+                            <div class="flex items-center gap-3">
+                                <span class="font-bold ${it.amount > 0 ? 'text-emerald-600' : 'text-red-500'}">${it.amount > 0 ? '+' : ''}${formatCurrency(it.amount)}</span>
+                                <button onclick="advisorApp.deleteRecurring('${it.id}')" class="text-red-300 hover:text-red-600"><i class="fa-solid fa-trash-can"></i></button>
+                            </div>
+                        </div>`).join('');
+
+                const subsRows = subs.length === 0
+                    ? `<div class="text-xs text-gray-400 italic py-3">Aún no se detectan cargos repetidos en ≥2 meses distintos.</div>`
+                    : subs.slice(0, 8).map(s => `
+                        <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-xs">
+                            <div>
+                                <div class="font-medium text-gray-800">${escapeHtml(s.payee)}</div>
+                                <div class="text-[10px] text-gray-400">${s.monthsCount} meses detectados · ~${formatCurrency(s.avgMonthly)}/mes</div>
+                            </div>
+                            <div class="font-bold text-gray-900">${formatCurrency(s.annualCost)}<span class="text-[10px] font-normal text-gray-400">/año</span></div>
+                        </div>`).join('');
+
+                document.getElementById('main-content').innerHTML = `
+                    <div class="max-w-6xl mx-auto space-y-6 pb-20">
+                        <div>
+                            <h2 class="text-xl font-bold text-gray-900">Asesor Financiero Virtual y Previsión</h2>
+                            <p class="text-xs text-gray-500">Análisis 100% local · Proyección de liquidez a 12 meses y estrategias accionables para la familia.</p>
+                        </div>
+
+                        <!-- KPIs -->
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Fondo de Emergencia</div>
+                                <div class="text-2xl font-bold ${ef.monthsCovered < 3 ? 'text-red-500' : 'text-emerald-600'} mt-1">${ef.monthsCovered} <span class="text-xs font-normal text-gray-500">meses</span></div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Meta 3m: ${formatCurrency(ef.target3)}</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Proyección Base (12m)</div>
+                                <div class="text-2xl font-bold ${fc.endBase >= 0 ? 'text-gray-900' : 'text-red-600'} mt-1">${formatCurrency(fc.endBase)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Cons.: ${formatCurrency(fc.endCons)}</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Escenario Optimizado</div>
+                                <div id="kpi-end-opt" class="text-2xl font-bold text-indigo-600 mt-1">${formatCurrency(fc.endOpt)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Impacto: <strong id="wi-gain-val">${fc.optGain >= 0 ? '+' : ''}${formatCurrency(fc.optGain)}</strong></div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Suscripciones / año</div>
+                                <div class="text-2xl font-bold text-amber-600 mt-1">${formatCurrency(subsAnnual)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">${subs.length} cargo(s) repetido(s)</div>
+                            </div>
+                        </div>
+
+                        ${fc.valleyMonths.length > 0 ? `<div class="bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs"><i class="fa-solid fa-triangle-exclamation mr-1"></i><strong>Alerta de liquidez:</strong> se detectan meses con saldo negativo proyectado (${fc.valleyMonths.slice(0, 4).join(', ')}). Prueba el simulador o ajusta metas.</div>` : ''}
+
+                        <!-- Previsión 12m + Simulador What-If -->
+                        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                            <div class="lg:col-span-2 bg-white rounded-xl shadow-sm border p-5">
+                                <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                                    <h3 class="text-sm font-bold text-gray-800">Proyección de Liquidez a 12 Meses</h3>
+                                    <span class="text-[10px] bg-gray-100 text-gray-600 px-2 py-0.5 rounded-full">
+                                        Ingresos: ${fc.usedRecurringIncome ? 'Recurrentes' : 'Media hist.'} · Gastos: ${fc.usedRecurringExpense ? 'Recurrentes + variables' : 'Media hist.'}
+                                    </span>
+                                </div>
+                                ${chartFallback ? `<div class="text-xs text-amber-700 py-8 text-center">Chart.js no disponible offline.</div>` : `<div class="h-72 relative"><canvas id="chart-forecast"></canvas></div>`}
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-5 space-y-4">
+                                <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-sliders text-indigo-500 mr-1.5"></i>Simulador «¿Qué pasaría si…?»</h3>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1"><span class="text-gray-600">Ahorro mensual extra</span><strong id="wi-extra-val" class="text-emerald-700">+${formatCurrency(advisorApp._whatIf.extraMonthlySaving)}/mes</strong></div>
+                                    <input type="range" min="0" max="600" step="25" value="${advisorApp._whatIf.extraMonthlySaving}" oninput="advisorApp.updateWhatIf('extraMonthlySaving', this.value)" class="w-full accent-emerald-600">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1"><span class="text-gray-600">Reducir gastos variables</span><strong id="wi-var-val" class="text-indigo-700">-${advisorApp._whatIf.varReducePct}%</strong></div>
+                                    <input type="range" min="0" max="30" step="2" value="${advisorApp._whatIf.varReducePct}" oninput="advisorApp.updateWhatIf('varReducePct', this.value)" class="w-full accent-indigo-600">
+                                </div>
+                                <div>
+                                    <div class="flex justify-between text-xs mb-1"><span class="text-gray-600">Gasto extraordinario puntual</span><strong id="wi-one-val" class="text-red-600">${formatCurrency(advisorApp._whatIf.oneOffAmount)}</strong></div>
+                                    <input type="range" min="0" max="5000" step="100" value="${advisorApp._whatIf.oneOffAmount}" oninput="advisorApp.updateWhatIf('oneOffAmount', this.value)" class="w-full accent-red-500">
+                                    <div class="flex items-center justify-between text-[11px] text-gray-500 mt-1">
+                                        <span>Aplicar en:</span>
+                                        <select class="border rounded px-1.5 py-0.5 text-[11px]" onchange="advisorApp.updateWhatIf('oneOffMonthIndex', this.value)">
+                                            ${fc.months.map((m, i) => `<option value="${i}" ${i === advisorApp._whatIf.oneOffMonthIndex ? 'selected' : ''}>${m}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Recomendaciones -->
+                        <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
+                            <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-lightbulb text-amber-500 mr-1.5"></i>Recomendaciones Estratégicas</h3>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">${recHtml || '<div class="text-xs text-gray-400 italic">Añade movimientos y metas para generar recomendaciones personalizadas.</div>'}</div>
+                        </div>
+
+                        <!-- Recurrentes + Suscripciones -->
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
+                                <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-calendar-days text-emerald-600 mr-1.5"></i>Previsión de Recurrentes</h3>
+                                <p class="text-xs text-gray-500">Añade nóminas (+), hipoteca/alquiler (-) o gastos anuales (-) para afinar los picos de caja.</p>
+                                <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                                    <input type="text" id="rec-name" placeholder="Concepto (ej. Seguro)" class="border rounded-lg px-2 py-1.5 text-xs sm:col-span-2">
+                                    <input type="number" step="0.01" id="rec-amount" placeholder="-450 / +2100" class="border rounded-lg px-2 py-1.5 text-xs">
+                                    <select id="rec-freq" class="border rounded-lg px-2 py-1.5 text-xs" onchange="document.getElementById('rec-month-wrap').classList.toggle('hidden', this.value === 'monthly')">
+                                        <option value="monthly">Mensual</option>
+                                        <option value="quarterly">Trimestral</option>
+                                        <option value="annual">Anual</option>
+                                    </select>
+                                </div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <div id="rec-month-wrap" class="hidden text-xs flex items-center gap-1.5">
+                                        <span class="text-gray-500">Mes base:</span>
+                                        <select id="rec-month" class="border rounded px-1.5 py-1 text-xs">
+                                            ${monthNames.map((n, i) => `<option value="${i + 1}">${n}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <button onclick="advisorApp.addRecurring()" class="ml-auto px-3 py-1.5 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold">+ Añadir</button>
+                                </div>
+                                <div class="divide-y divide-gray-50 max-h-56 overflow-y-auto pr-1">${recRows}</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
+                                <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-repeat text-amber-600 mr-1.5"></i>Suscripciones y Fijos Detectados</h3>
+                                <p class="text-xs text-gray-500">Cargos con concepto similar e importe estable en 2 o más meses, anualizados (×12).</p>
+                                <div class="divide-y divide-gray-50 max-h-64 overflow-y-auto pr-1">${subsRows}</div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                if (chartFallback) return;
+                const ctx = document.getElementById('chart-forecast');
+                if (ctx) {
+                    advisorApp._chart = new Chart(ctx, {
+                        type: 'line',
+                        data: {
+                            labels: fc.months,
+                            datasets: [
+                                { label: 'Base', data: fc.base, borderColor: '#10B981', tension: 0.25, borderWidth: 2.5, pointRadius: 2.5 },
+                                { label: 'Conservador (+12% gastos)', data: fc.conservative, borderColor: '#EF4444', borderDash: [5, 5], tension: 0.25, borderWidth: 1.8, pointRadius: 2 },
+                                { label: 'Optimizado (What-If)', data: fc.optimized, borderColor: '#4F46E5', backgroundColor: 'rgba(79,70,229,0.08)', fill: true, tension: 0.25, borderWidth: 2.5, pointRadius: 2.5 }
+                            ]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } } }
+                    });
                 }
             }
         };
