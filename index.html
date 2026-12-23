@@ -3882,12 +3882,91 @@
                     usedRecurringIncome: hasRecIncome,
                     usedRecurringExpense: hasRecExpense
                 };
+            },
+            solveGoalSeek: (targetAmount, startMonth = store.data?.settings?.currentMonth || getMonthString(new Date()), whatIf = {}, monthsAhead = 12) => {
+                const target = Number(targetAmount);
+                if (isNaN(target)) return { ok: false, error: 'Introduce un objetivo numérico válido.' };
+
+                const baseFc = advisor.getCashflowForecast(monthsAhead, startMonth, {
+                    extraMonthlySaving: 0,
+                    varReducePct: 0,
+                    oneOffAmount: whatIf.oneOffAmount || 0,
+                    oneOffMonthIndex: whatIf.oneOffMonthIndex
+                });
+                const hist = advisor.getHistoricalAverages(6);
+                const baseVar = Math.max(0, Number(hist.avgVarExpense) || 0);
+                const currentEnd = baseFc.endOpt; // Base + gasto extraordinario actual
+                const gap = roundMoney(target - currentEnd);
+
+                if (gap <= 0) {
+                    return { ok: true, alreadyMet: true, target, currentEnd, gap: 0, monthlyNeeded: 0, baseVar, options: [] };
+                }
+
+                const monthlyNeeded = roundMoney(gap / monthsAhead);
+                const options = [];
+
+                // 1. Solo ahorro extra
+                const extraOnly = Math.ceil(monthlyNeeded);
+                options.push({
+                    id: 'saving_only',
+                    label: 'Solo ahorro extra',
+                    extraMonthlySaving: extraOnly,
+                    varReducePct: 0,
+                    varSavingsMonthly: 0,
+                    note: extraOnly > 600 ? 'Supera el máximo habitual del control (se ampliará automáticamente).' : 'Sin tocar tus gastos variables.'
+                });
+
+                // 2. Mix equilibrado (50% reducción de variables + resto en ahorro extra)
+                if (baseVar > 0) {
+                    const idealHalfPct = Math.round(((monthlyNeeded * 0.5) / baseVar) * 100);
+                    const mixPct = Math.max(2, Math.min(30, Math.round(idealHalfPct / 2) * 2));
+                    const mixVarSavings = roundMoney(baseVar * (mixPct / 100));
+                    const mixExtra = Math.max(0, Math.ceil(monthlyNeeded - mixVarSavings));
+                    options.push({
+                        id: 'balanced',
+                        label: 'Mix equilibrado',
+                        extraMonthlySaving: mixExtra,
+                        varReducePct: mixPct,
+                        varSavingsMonthly: mixVarSavings,
+                        note: `Ahorras ~${formatCurrency(mixVarSavings)}/mes en variables + ${formatCurrency(mixExtra)}/mes extra.`
+                    });
+
+                    // 3. Solo reducir gastos variables
+                    const exactVarPct = (monthlyNeeded / baseVar) * 100;
+                    const roundedVarPct = Math.ceil(exactVarPct);
+                    if (roundedVarPct <= 50) {
+                        const varSavingsOnly = roundMoney(baseVar * (roundedVarPct / 100));
+                        options.push({
+                            id: 'var_only',
+                            label: 'Solo reducir variables',
+                            extraMonthlySaving: 0,
+                            varReducePct: roundedVarPct,
+                            varSavingsMonthly: varSavingsOnly,
+                            note: roundedVarPct > 30 ? 'Supera el 30% habitual del control (se ampliará hasta 50%).' : `Equivale a ~${formatCurrency(varSavingsOnly)}/mes menos en variables.`
+                        });
+                    } else {
+                        const cappedPct = 50;
+                        const cappedSavings = roundMoney(baseVar * (cappedPct / 100));
+                        const remExtra = Math.max(0, Math.ceil(monthlyNeeded - cappedSavings));
+                        options.push({
+                            id: 'max_var_plus_saving',
+                            label: 'Tope variables (-50%) + ahorro',
+                            extraMonthlySaving: remExtra,
+                            varReducePct: cappedPct,
+                            varSavingsMonthly: cappedSavings,
+                            note: `Con variables no alcanza solo (haría falta >${Math.round(exactVarPct)}%).`
+                        });
+                    }
+                }
+
+                return { ok: true, alreadyMet: false, target, currentEnd, gap, monthlyNeeded, baseVar, options };
             }
         };
 
         // --- SUBMODULE: ASESOR FINANCIERO VIRTUAL Y PREVISIÓN 12M ---
         const advisorApp = {
             _whatIf: { extraMonthlySaving: 0, varReducePct: 0, oneOffAmount: 0, oneOffMonthIndex: 2 },
+            _goalSeek: { target: '' },
             _chart: null,
             destroyChart: () => {
                 if (advisorApp._chart) { try { advisorApp._chart.destroy(); } catch {} advisorApp._chart = null; }
@@ -3903,6 +3982,79 @@
             updateWhatIf: (key, val) => {
                 advisorApp._whatIf[key] = Number(val) || 0;
                 advisorApp.updateChartOnly();
+                if ((key === 'oneOffAmount' || key === 'oneOffMonthIndex') && advisorApp._goalSeek.target !== '') {
+                    advisorApp.renderGoalSeekResults();
+                }
+            },
+            runGoalSeek: () => {
+                const input = document.getElementById('wi-goal-target');
+                const raw = input ? input.value.trim() : '';
+                if (!raw) {
+                    advisorApp._goalSeek.target = '';
+                    advisorApp.renderGoalSeekResults();
+                    return;
+                }
+                const num = parseFloat(raw);
+                if (isNaN(num)) return ui.showToast('Introduce un importe objetivo válido', 'error');
+                advisorApp._goalSeek.target = num;
+                advisorApp.renderGoalSeekResults();
+            },
+            applyGoalOption: (extraMonthlySaving, varReducePct, label = '') => {
+                const extra = Math.max(0, Math.round(Number(extraMonthlySaving) || 0));
+                const pct = Math.max(0, Math.min(50, Math.round(Number(varReducePct) || 0)));
+                advisorApp._whatIf.extraMonthlySaving = extra;
+                advisorApp._whatIf.varReducePct = pct;
+
+                const rExtra = document.getElementById('wi-extra-range');
+                if (rExtra) {
+                    if (extra > Number(rExtra.max)) rExtra.max = String(Math.ceil(extra / 100) * 100);
+                    rExtra.value = String(extra);
+                }
+                const rVar = document.getElementById('wi-var-range');
+                if (rVar) {
+                    if (pct > Number(rVar.max)) rVar.max = String(Math.max(50, pct));
+                    rVar.value = String(pct);
+                }
+                advisorApp.updateChartOnly();
+                ui.showToast(`Escenario aplicado${label ? `: ${label}` : ''}`, 'success');
+            },
+            renderGoalSeekResults: () => {
+                const box = document.getElementById('wi-goal-results');
+                if (!box) return;
+                if (advisorApp._goalSeek.target === '' || isNaN(Number(advisorApp._goalSeek.target))) {
+                    box.innerHTML = '';
+                    return;
+                }
+                const res = advisor.solveGoalSeek(advisorApp._goalSeek.target, store.data.settings.currentMonth, advisorApp._whatIf, 12);
+                if (!res.ok) {
+                    box.innerHTML = `<div class="text-[11px] text-red-600 bg-red-50 border border-red-200 rounded-lg p-2">${escapeHtml(res.error)}</div>`;
+                    return;
+                }
+                if (res.alreadyMet) {
+                    box.innerHTML = `<div class="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5 flex items-center gap-2"><i class="fa-solid fa-circle-check text-emerald-600"></i><span>Ya alcanzas <strong>${formatCurrency(res.target)}</strong> con el escenario actual (proyección: <strong>${formatCurrency(res.currentEnd)}</strong>).</span></div>`;
+                    return;
+                }
+                const cards = res.options.map(opt => {
+                    const safeLabel = opt.label.replace(/'/g, "\\'");
+                    return `<div class="border border-gray-200 hover:border-emerald-300 bg-gray-50/70 rounded-lg p-2.5 flex items-center justify-between gap-2 transition-colors">
+                        <div class="min-w-0">
+                            <div class="text-[11px] font-bold text-gray-800">${escapeHtml(opt.label)}</div>
+                            <div class="text-[11px] text-gray-600 mt-0.5">
+                                <span class="text-emerald-700 font-semibold">+${formatCurrency(opt.extraMonthlySaving)}/mes</span>
+                                ·
+                                <span class="text-indigo-700 font-semibold">-${opt.varReducePct}% var.</span>
+                            </div>
+                            <div class="text-[10px] text-gray-400 leading-snug mt-0.5">${escapeHtml(opt.note)}</div>
+                        </div>
+                        <button type="button" onclick="advisorApp.applyGoalOption(${opt.extraMonthlySaving}, ${opt.varReducePct}, '${safeLabel}')" class="shrink-0 px-2.5 py-1 bg-white border border-emerald-300 hover:bg-emerald-600 hover:text-white text-emerald-700 rounded-md text-[10px] font-bold transition-colors">Aplicar</button>
+                    </div>`;
+                }).join('');
+                box.innerHTML = `
+                    <div class="text-[11px] text-gray-600 flex justify-between items-center mb-1.5">
+                        <span>Falta: <strong class="text-gray-900">${formatCurrency(res.gap)}</strong></span>
+                        <span>Necesario: <strong class="text-emerald-700">+${formatCurrency(res.monthlyNeeded)}/mes</strong></span>
+                    </div>
+                    <div class="space-y-1.5">${cards}</div>`;
             },
             addRecurring: () => {
                 const name = (document.getElementById('rec-name')?.value || '').trim();
@@ -4048,11 +4200,11 @@
                                 <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-sliders text-indigo-500 mr-1.5"></i>Simulador «¿Qué pasaría si…?»</h3>
                                 <div>
                                     <div class="flex justify-between text-xs mb-1"><span class="text-gray-600">Ahorro mensual extra</span><strong id="wi-extra-val" class="text-emerald-700">+${formatCurrency(advisorApp._whatIf.extraMonthlySaving)}/mes</strong></div>
-                                    <input type="range" min="0" max="600" step="25" value="${advisorApp._whatIf.extraMonthlySaving}" oninput="advisorApp.updateWhatIf('extraMonthlySaving', this.value)" class="w-full accent-emerald-600">
+                                    <input id="wi-extra-range" type="range" min="0" max="${Math.max(600, Math.ceil(advisorApp._whatIf.extraMonthlySaving / 100) * 100)}" step="25" value="${advisorApp._whatIf.extraMonthlySaving}" oninput="advisorApp.updateWhatIf('extraMonthlySaving', this.value)" class="w-full accent-emerald-600">
                                 </div>
                                 <div>
                                     <div class="flex justify-between text-xs mb-1"><span class="text-gray-600">Reducir gastos variables</span><strong id="wi-var-val" class="text-indigo-700">-${advisorApp._whatIf.varReducePct}%</strong></div>
-                                    <input type="range" min="0" max="30" step="2" value="${advisorApp._whatIf.varReducePct}" oninput="advisorApp.updateWhatIf('varReducePct', this.value)" class="w-full accent-indigo-600">
+                                    <input id="wi-var-range" type="range" min="0" max="${Math.max(30, advisorApp._whatIf.varReducePct)}" step="2" value="${advisorApp._whatIf.varReducePct}" oninput="advisorApp.updateWhatIf('varReducePct', this.value)" class="w-full accent-indigo-600">
                                 </div>
                                 <div>
                                     <div class="flex justify-between text-xs mb-1"><span class="text-gray-600">Gasto extraordinario puntual</span><strong id="wi-one-val" class="text-red-600">${formatCurrency(advisorApp._whatIf.oneOffAmount)}</strong></div>
@@ -4063,6 +4215,24 @@
                                             ${fc.months.map((m, i) => `<option value="${i}" ${i === advisorApp._whatIf.oneOffMonthIndex ? 'selected' : ''}>${m}</option>`).join('')}
                                         </select>
                                     </div>
+                                </div>
+                                <div class="pt-3 border-t border-gray-100 space-y-2.5">
+                                    ${(() => {
+                                        const gsCollapsed = ui.isCollapsed('advisor_goalseek');
+                                        return `
+                                        <button type="button" onclick="ui.toggleCollapse('advisor_goalseek')" class="w-full text-left flex items-center justify-between text-xs font-bold text-gray-800 hover:text-emerald-700 transition-colors">
+                                            <span class="flex items-center gap-1.5"><i class="fa-solid fa-chevron-${gsCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i><i class="fa-solid fa-bullseye text-emerald-600"></i>Buscar objetivo (12m)</span>
+                                            <span class="text-[10px] font-normal text-gray-400">Base: ${formatCurrency(fc.endBase)}</span>
+                                        </button>
+                                        ${gsCollapsed ? '' : `
+                                        <div class="space-y-2">
+                                            <div class="flex gap-1.5">
+                                                <input type="number" id="wi-goal-target" step="100" value="${advisorApp._goalSeek.target !== '' ? advisorApp._goalSeek.target : ''}" placeholder="Ej. ${Math.round((fc.endBase + 2000) / 100) * 100}" onkeydown="if(event.key==='Enter') advisorApp.runGoalSeek()" class="flex-1 min-w-0 border border-gray-300 rounded-lg px-2.5 py-1.5 text-xs">
+                                                <button type="button" onclick="advisorApp.runGoalSeek()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold shrink-0">Calcular</button>
+                                            </div>
+                                            <div id="wi-goal-results"></div>
+                                        </div>`}`;
+                                    })()}
                                 </div>
                             </div>
                         </div>
@@ -4126,6 +4296,8 @@
                             </div>`;
                         })()}
                     </div>`;
+
+                if (advisorApp._goalSeek.target !== '') advisorApp.renderGoalSeekResults();
 
                 if (chartFallback) return;
                 const ctx = document.getElementById('chart-forecast');
