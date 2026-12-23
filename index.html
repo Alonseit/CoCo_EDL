@@ -42,7 +42,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.0</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.1</span>
                 </h1>
             </div>
             
@@ -53,8 +53,8 @@
             </div>
 
             <div class="flex items-center gap-2 sm:gap-3">
-                <!-- Botón de Ayuda (siempre accesible en Visor y Admin) -->
-                <button onclick="helpApp.openModal()" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ayuda (Visor y Admin)">
+                <!-- Botón de Ayuda (siempre accesible en Usuario y Admin) -->
+                <button onclick="helpApp.openModal()" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ayuda (Usuario y Admin)">
                     <i class="fa-solid fa-circle-question text-lg"></i>
                 </button>
                 <!-- Botón de Sincronización Manual -->
@@ -63,7 +63,7 @@
                 </button>
                 
                 <div class="flex items-center gap-2">
-                    <span class="text-sm text-gray-500 hidden sm:inline">Visor</span>
+                    <span class="text-sm text-gray-500 hidden sm:inline">Usuario</span>
                     <div class="relative inline-block w-12 mr-1 align-middle select-none">
                         <input type="checkbox" name="toggle" id="mode-toggle" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" onclick="app.toggleMode()"/>
                         <label for="mode-toggle" class="toggle-label block overflow-hidden h-6 rounded-full cursor-pointer"></label>
@@ -73,6 +73,14 @@
             </div>
         </div>
         
+        <!-- Usuario Subnav -->
+        <div id="user-subnav" class="hidden bg-gray-50 border-b border-gray-200">
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center overflow-x-auto hide-scrollbar">
+                <button onclick="app.setUserTab('overview')" id="user-tab-overview" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm"><i class="fa-solid fa-house mr-1"></i>Resumen y Saldos</button>
+                <button onclick="app.setUserTab('reports')" id="user-tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
+            </div>
+        </div>
+
         <!-- Admin Subnav -->
         <div id="admin-subnav" class="hidden bg-gray-50 border-b border-gray-200">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between overflow-x-auto hide-scrollbar">
@@ -796,6 +804,30 @@
                 `);
             },
             
+            _userTab: 'overview',
+            setUserTab: (tabId) => { app._userTab = tabId; app.render(); },
+            _getCollapsedGroups: () => {
+                try { return JSON.parse(localStorage.getItem('zb_user_collapsed_groups') || '[]'); } catch { return []; }
+            },
+            _setCollapsedGroups: (list) => {
+                try { localStorage.setItem('zb_user_collapsed_groups', JSON.stringify(list)); } catch {}
+            },
+            toggleUserGroup: (groupId) => {
+                const list = new Set(app._getCollapsedGroups());
+                if (list.has(groupId)) list.delete(groupId);
+                else list.add(groupId);
+                app._setCollapsedGroups(Array.from(list));
+                app.renderViewer();
+            },
+            toggleAllUserGroups: (collapse) => {
+                if (collapse) {
+                    app._setCollapsedGroups(store.data.categoryGroups.map(g => g.id));
+                } else {
+                    app._setCollapsedGroups([]);
+                }
+                app.renderViewer();
+            },
+
             render: () => {
                 if(!store.data) return;
                 const isAdmin = store.data.settings.isAdmin;
@@ -805,6 +837,7 @@
                 if (isAdmin) {
                     document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
                     document.getElementById('admin-subnav').classList.remove('hidden');
+                    document.getElementById('user-subnav')?.classList.add('hidden');
                     ['budget', 'transactions', 'reports', 'advisor', 'accounts', 'settings', 'data', 'help'].forEach(t => {
                         const el = document.getElementById(`tab-${t}`);
                         if (!el) return;
@@ -822,11 +855,19 @@
                 } else {
                     document.getElementById('nav-month-selector').classList.replace('flex', 'hidden');
                     document.getElementById('admin-subnav').classList.add('hidden');
-                    app.renderViewer();
+                    document.getElementById('user-subnav')?.classList.remove('hidden');
+                    ['overview', 'reports'].forEach(t => {
+                        const el = document.getElementById(`user-tab-${t}`);
+                        if (!el) return;
+                        if (app._userTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
+                        else el.classList.replace('border-emerald-500', 'border-transparent'), el.classList.replace('text-emerald-600', 'text-gray-500');
+                    });
+                    if (app._userTab === 'reports') reportsApp.render();
+                    else app.renderViewer();
                 }
             },
             
-            // --- VIEWER MODE ---
+            // --- MODO USUARIO (de general a específico) ---
             renderViewer: () => {
                 const month = store.data.settings.currentMonth;
                 const daysSinceRec = engine.getDaysSinceReconciliation();
@@ -837,6 +878,8 @@
                 const mSum = analytics.getSummary(mStart, mEnd);
                 const mBurn = analytics.getMonthlyBurnRate(month);
                 const burnWarn = mBurn.pctSpent > mBurn.pctElapsed + 10;
+
+                // 1. Indicadores generales + 2. Resumen del mes
                 let html = `<div class="max-w-3xl mx-auto space-y-6 pb-20">
                     <div class="grid grid-cols-2 gap-4">
                         <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold ${isRecStale ? 'text-red-500' : 'text-emerald-600'}">${daysSinceRec}</span><span class="text-sm text-gray-500">días</span></div></div>
@@ -857,55 +900,28 @@
                             <div class="absolute top-0 bottom-0 w-0.5 bg-gray-800/70" style="left:${Math.min(100, mBurn.pctElapsed)}%" title="Progreso actual del mes"></div>
                         </div>
                     </div>`;
-                store.data.categoryGroups.forEach(g => {
-                    const cats = store.data.categories.filter(c => c.groupId === g.id);
-                    if(cats.length === 0) return;
-                    html += `<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden"><div class="bg-gray-50 px-4 py-3 border-b border-gray-100"><h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">${escapeHtml(g.name)}</h2></div><div class="divide-y divide-gray-50">`;
-                    cats.forEach(c => {
-                        const available = engine.getCategoryAvailable(c.id, month); 
-                        const activity = engine.getActivity(c.id, month); 
-                        const spent = activity < 0 ? Math.abs(activity) : 0; 
-                        const totalFunding = roundMoney(available - activity); 
-                        
-                        const ratio = totalFunding > 0 ? Math.max(0, Math.min(100, (spent / totalFunding) * 100)) : (spent > 0 ? 100 : 0);
-                        
-                        const conicBg = available < 0 
-                            ? 'conic-gradient(#ef4444 100%, #ef4444 0)' 
-                            : `conic-gradient(#ef4444 ${ratio}%, #10B981 ${ratio}% 100%)`;
-                        
-                        const textDisplay = `${Math.round(spent)} / ${Math.round(totalFunding)}`;
-                        
-                        let subtitleText = `Meta: ${formatCurrency(c.target || 0)}`;
-                        if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
-                            let [ty, tm] = c.targetDate.split('-');
-                            subtitleText = `Objetivo: ${formatCurrency(c.target)} (${tm}/${ty})`;
-                        }
 
-                        html += `
-                        <div class="p-4 hover:bg-gray-50 transition-colors flex justify-between items-center">
-                            <div class="flex-1">
-                                <h3 class="font-medium text-gray-800">${escapeHtml(c.name)}</h3>
-                                <div class="text-xs text-gray-400 mt-0.5">${subtitleText}</div>
-                            </div>
-                            <div class="flex items-center gap-4">
-                                <div class="text-right flex flex-col">
-                                    <span class="text-sm font-bold ${available < 0 ? 'text-red-600' : 'text-gray-900'}">${textDisplay}</span>
-                                    <span class="text-[10px] ${available < 0 ? 'text-red-500 font-bold' : 'text-emerald-600'}">${formatCurrency(available)} disp.</span>
-                                </div>
-                                <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style="background: ${conicBg}">
-                                    <div class="w-7 h-7 bg-white rounded-full shadow-inner"></div>
-                                </div>
-                            </div>
-                        </div>`;
-                    });
-                    html += `</div></div>`;
-                });
-                
-                // SECCIÓN CUENTAS EN MODO VISOR
+                // 3. Cuentas y Saldos (ARRIBA antes del detalle por categoría)
                 if (store.data.accounts.length > 0) {
                     const typeLabels = { checking: 'Corriente', saving: 'Ahorro', cash: 'Efectivo', credit: 'Tarjeta de Crédito' };
-                    html += `<div class="mt-8 mb-4 flex items-center justify-between"><h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuentas y Saldos</h2></div>`;
-                    html += `<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">`;
+                    let liq = 0, debt = 0;
+                    store.data.accounts.forEach(a => {
+                        const b = engine.getAccountBalance(a.id);
+                        if (a.type === 'credit') debt += b;
+                        else liq += b;
+                    });
+                    const patrimonioNeto = roundMoney(liq + debt);
+
+                    html += `<div class="space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuentas y Saldos</h2>
+                            <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                                <span class="text-gray-500">Liquidez: <strong class="text-emerald-600">${formatCurrency(liq)}</strong></span>
+                                ${debt !== 0 ? `<span class="text-gray-500">Deuda: <strong class="text-red-500">${formatCurrency(debt)}</strong></span>` : ''}
+                                <span class="text-gray-700 bg-gray-100 px-2 py-0.5 rounded-full">Patrimonio: <strong class="${patrimonioNeto >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</strong></span>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">`;
                     
                     store.data.accounts.forEach(a => {
                         const b = engine.getAccountBalance(a.id); 
@@ -917,8 +933,97 @@
                             </div>
                             <div class="text-right flex flex-col items-end">
                                 <span class="font-bold text-lg ${b < 0 && a.type === 'credit' ? 'text-red-600' : 'text-gray-900'}">${formatCurrency(b)}</span>
-                                <span class="text-[10px] text-emerald-600 mt-1 flex items-center gap-1">Ver mvtos <i class="fa-solid fa-arrow-right"></i></span>
+                                <span class="text-[10px] text-emerald-600 mt-0.5 flex items-center gap-1">Ver mvtos <i class="fa-solid fa-arrow-right"></i></span>
                             </div>
+                        </div>`;
+                    });
+                    html += `</div></div>`;
+                }
+
+                // 4. Categorías de gasto (compactables / desplegables)
+                const collapsedSet = new Set(app._getCollapsedGroups());
+                const nonEmptyGroups = store.data.categoryGroups.filter(g => store.data.categories.some(c => c.groupId === g.id));
+                if (nonEmptyGroups.length > 0) {
+                    const allCollapsed = nonEmptyGroups.every(g => collapsedSet.has(g.id));
+                    html += `<div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Detalle por Categorías</h2>
+                            <button onclick="app.toggleAllUserGroups(${!allCollapsed})" class="text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1">
+                                <i class="fa-solid ${allCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'} text-[10px]"></i>
+                                ${allCollapsed ? 'Expandir todo' : 'Compactar todo'}
+                            </button>
+                        </div>`;
+
+                    nonEmptyGroups.forEach(g => {
+                        const cats = store.data.categories.filter(c => c.groupId === g.id);
+                        const isCollapsed = collapsedSet.has(g.id);
+
+                        let grpSpent = 0, grpFunding = 0, grpAvail = 0;
+                        const rowsHtml = cats.map(c => {
+                            const available = engine.getCategoryAvailable(c.id, month); 
+                            const activity = engine.getActivity(c.id, month); 
+                            const spent = activity < 0 ? Math.abs(activity) : 0; 
+                            const totalFunding = roundMoney(available - activity);
+                            grpSpent += spent;
+                            grpFunding += totalFunding;
+                            grpAvail += available;
+                            
+                            const ratio = totalFunding > 0 ? Math.max(0, Math.min(100, (spent / totalFunding) * 100)) : (spent > 0 ? 100 : 0);
+                            const conicBg = available < 0 
+                                ? 'conic-gradient(#ef4444 100%, #ef4444 0)' 
+                                : `conic-gradient(#ef4444 ${ratio}%, #10B981 ${ratio}% 100%)`;
+                            const textDisplay = `${Math.round(spent)} / ${Math.round(totalFunding)}`;
+                            
+                            let subtitleText = `Meta: ${formatCurrency(c.target || 0)}`;
+                            if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
+                                let [ty, tm] = c.targetDate.split('-');
+                                subtitleText = `Objetivo: ${formatCurrency(c.target)} (${tm}/${ty})`;
+                            }
+
+                            return `
+                            <div class="p-4 hover:bg-gray-50 transition-colors flex justify-between items-center">
+                                <div class="flex-1">
+                                    <h3 class="font-medium text-gray-800">${escapeHtml(c.name)}</h3>
+                                    <div class="text-xs text-gray-400 mt-0.5">${subtitleText}</div>
+                                </div>
+                                <div class="flex items-center gap-4">
+                                    <div class="text-right flex flex-col">
+                                        <span class="text-sm font-bold ${available < 0 ? 'text-red-600' : 'text-gray-900'}">${textDisplay}</span>
+                                        <span class="text-[10px] ${available < 0 ? 'text-red-500 font-bold' : 'text-emerald-600'}">${formatCurrency(available)} disp.</span>
+                                    </div>
+                                    <div class="w-10 h-10 rounded-full flex items-center justify-center shrink-0" style="background: ${conicBg}">
+                                        <div class="w-7 h-7 bg-white rounded-full shadow-inner"></div>
+                                    </div>
+                                </div>
+                            </div>`;
+                        }).join('');
+
+                        grpSpent = roundMoney(grpSpent);
+                        grpFunding = roundMoney(grpFunding);
+                        grpAvail = roundMoney(grpAvail);
+                        const grpRatio = grpFunding > 0 ? Math.max(0, Math.min(100, (grpSpent / grpFunding) * 100)) : (grpSpent > 0 ? 100 : 0);
+                        const grpConic = grpAvail < 0
+                            ? 'conic-gradient(#ef4444 100%, #ef4444 0)'
+                            : `conic-gradient(#ef4444 ${grpRatio}%, #10B981 ${grpRatio}% 100%)`;
+
+                        html += `<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                            <button type="button" onclick="app.toggleUserGroup('${g.id}')" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-4 py-3 ${isCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between gap-3 transition-colors">
+                                <div class="flex items-center gap-2 min-w-0">
+                                    <i class="fa-solid fa-chevron-${isCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i>
+                                    <h3 class="text-sm font-bold text-gray-700 uppercase tracking-wide truncate">${escapeHtml(g.name)}</h3>
+                                    <span class="text-[10px] text-gray-400 font-normal">(${cats.length})</span>
+                                </div>
+                                <div class="flex items-center gap-3 shrink-0">
+                                    <div class="text-right leading-tight">
+                                        <div class="text-xs font-bold ${grpAvail < 0 ? 'text-red-600' : 'text-gray-800'}">${Math.round(grpSpent)} / ${Math.round(grpFunding)}</div>
+                                        <div class="text-[10px] ${grpAvail < 0 ? 'text-red-500 font-bold' : 'text-emerald-600'}">${formatCurrency(grpAvail)} disp.</div>
+                                    </div>
+                                    <div class="w-6 h-6 rounded-full flex items-center justify-center shrink-0" style="background: ${grpConic}">
+                                        <div class="w-4 h-4 bg-white rounded-full"></div>
+                                    </div>
+                                </div>
+                            </button>
+                            ${isCollapsed ? '' : `<div class="divide-y divide-gray-50">${rowsHtml}</div>`}
                         </div>`;
                     });
                     html += `</div>`;
@@ -1910,7 +2015,7 @@
 
         // --- SUBMODULE: AYUDA (SEPARACIÓN CLARA VISOR VS ADMIN) ---
         const helpApp = {
-            _section: 'visor',
+            _section: 'usuario',
             buildHtml: (section, inModal = false) => {
                 const fn = inModal ? 'helpApp.switchModalSection' : 'helpApp.switchTabSection';
                 const tabCls = (id) => section === id
@@ -1918,12 +2023,12 @@
                     : 'px-3.5 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200';
 
                 let content = '';
-                if (section === 'visor') {
+                if (section === 'usuario') {
                     content = `
                         <div class="space-y-4">
                             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Visor — Consulta Familiar (Solo lectura)</div>
-                                <p class="text-sm text-emerald-900/85">Está diseñado para que cualquier miembro de la familia pueda consultar de un vistazo <strong>cuánto queda por gastar en cada categoría</strong> y el saldo de las cuentas, <strong>sin riesgo de alterar ni borrar datos</strong> por accidente.</p>
+                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Usuario — Consulta Familiar (Solo lectura)</div>
+                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas y saldos → detalle por categorías) para que cualquier miembro consulte el estado familiar <strong>sin riesgo de alterar datos</strong>. Además incluye acceso directo a <strong>Informes</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -1941,19 +2046,19 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-pie text-emerald-500 mr-1.5"></i>Anillos de cada categoría</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos (arriba)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li><strong>Arco verde:</strong> proporción del presupuesto que todavía queda disponible.</li>
-                                        <li><strong>Arco rojo:</strong> dinero ya gastado este mes. Si todo el anillo está rojo y el saldo es negativo, indica que la categoría tiene <em>descubierto</em> y conviene comentarlo en la próxima revisión.</li>
-                                        <li><strong>Texto:</strong> <code>gastado / financiado</code> indica cuánto has gastado sobre el total disponible (asignado + sobrante acumulado del mes anterior).</li>
-                                        <li><strong>Subtítulo:</strong> muestra la meta mensual o la fecha límite de un objetivo (ej. <em>Seguro Coche 06/2027</em>).</li>
+                                        <li>Muestra la <strong>Liquidez</strong>, la <strong>Deuda</strong> (si hay tarjetas) y el <strong>Patrimonio Neto</strong> justo antes del detalle de categorías.</li>
+                                        <li>Pulsa cualquier tarjeta de cuenta para abrir una lista con sus últimos movimientos, categoría y transferencias internas (<code>⇄</code>).</li>
+                                        <li><strong>Icono de la nube (arriba):</strong> descarga la última versión guardada por otro miembro de la familia.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas, Saldos y Sincronización</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-pie text-emerald-500 mr-1.5"></i>Categorías compactables y anillos</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Pulsa cualquier tarjeta de cuenta (<strong>Corriente</strong>, <strong>Ahorro</strong>, <strong>Efectivo</strong> o <strong>Tarjeta de Crédito</strong>) para abrir una lista con sus últimos movimientos, categoría y transferencias internas (<code>⇄</code>).</li>
-                                        <li><strong>Icono de la nube (arriba):</strong> descarga la última versión guardada por otro miembro de la familia. Si el icono está en verde, todo está sincronizado; si está en rojo, revisa la conexión.</li>
+                                        <li>Pulsa la cabecera de cualquier grupo para <strong>compactarlo o desplegarlo</strong> (o usa <em>Compactar todo / Expandir todo</em>). Incluso compactado, el grupo muestra su total <code>gastado / financiado</code> y el disponible.</li>
+                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si el saldo es negativo).</li>
+                                        <li>Desde la pestaña superior <strong>Informes</strong> puedes ver los gráficos, filtros, exportar CSV o imprimir PDF en modo solo lectura.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -2040,7 +2145,7 @@
                                     <li><strong>Pulsa «Iniciar Revisión» (barra Admin):</strong> te guía paso a paso mostrando cuántos días han pasado desde la última conciliación.</li>
                                     <li><strong>Clasifica pendientes:</strong> asigna categoría a los movimientos sin clasificar y marca la casilla <em>Regla</em> en comercios habituales para ahorrar tiempo en futuras cargas.</li>
                                     <li><strong>Cuadra saldos con el banco:</strong> introduce el saldo real de cada cuenta para comprobar si hay alguna diferencia (ideal: <em>✓ Cuadrado</em>) y marca los movimientos como conciliados.</li>
-                                    <li><strong>Guarda la revisión y revisa el presupuesto:</strong> se registra un resumen histórico (quién revisó, fechas y balance) y se actualiza el contador de <em>Última Conciliación</em> que ve toda la familia en Modo Visor.</li>
+                                    <li><strong>Guarda la revisión y revisa el presupuesto:</strong> se registra un resumen histórico (quién revisó, fechas y balance) y se actualiza el contador de <em>Última Conciliación</em> que ve toda la familia en Modo Usuario.</li>
                                 </ol>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2059,7 +2164,7 @@
                 return `
                     <div class="space-y-4">
                         <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
-                            <button onclick="${fn}('visor')" class="${tabCls('visor')}"><i class="fa-solid fa-eye mr-1.5"></i>Modo Visor</button>
+                            <button onclick="${fn}('usuario')" class="${tabCls('usuario')}"><i class="fa-solid fa-eye mr-1.5"></i>Modo Usuario</button>
                             <button onclick="${fn}('admin')" class="${tabCls('admin')}"><i class="fa-solid fa-sliders mr-1.5"></i>Modo Admin</button>
                             <button onclick="${fn}('rutina')" class="${tabCls('rutina')}"><i class="fa-solid fa-clipboard-check mr-1.5"></i>Revisión y Privacidad</button>
                         </div>
@@ -2067,15 +2172,15 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda</h2><p class="text-sm text-gray-500">Guía separada para consulta familiar (Visor) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda</h2><p class="text-sm text-gray-500">Guía separada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
                 helpApp.renderTab();
             },
             openModal: (section = null) => {
-                helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'visor');
-                ui.showModal('Ayuda — Visor y Admin', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
+                ui.showModal('Ayuda — Usuario y Admin', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
