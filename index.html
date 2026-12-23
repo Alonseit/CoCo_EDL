@@ -32,7 +32,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.1.14</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.3.0</span>
                 </h1>
             </div>
             
@@ -42,15 +42,19 @@
                 <button onclick="app.nextMonth()" class="p-2 hover:bg-gray-100 rounded-full"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
 
-            <div class="flex items-center gap-2 sm:gap-4">
+            <div class="flex items-center gap-2 sm:gap-3">
+                <!-- Botón de Ayuda (siempre accesible en Visor y Admin) -->
+                <button onclick="helpApp.openModal()" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ayuda (Visor y Admin)">
+                    <i class="fa-solid fa-circle-question text-lg"></i>
+                </button>
                 <!-- Botón de Sincronización Manual -->
-                <button onclick="store.syncCloud(false)" id="btn-force-sync" class="p-2 text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-10 h-10" title="Forzar Sincronización con la Nube">
+                <button onclick="store.syncCloud(false)" id="btn-force-sync" class="p-2 text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Forzar Sincronización con la Nube">
                     <i class="fa-solid fa-cloud-arrow-down text-lg"></i>
                 </button>
                 
                 <div class="flex items-center gap-2">
                     <span class="text-sm text-gray-500 hidden sm:inline">Visor</span>
-                    <div class="relative inline-block w-12 mr-2 align-middle select-none">
+                    <div class="relative inline-block w-12 mr-1 align-middle select-none">
                         <input type="checkbox" name="toggle" id="mode-toggle" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" onclick="app.toggleMode()"/>
                         <label for="mode-toggle" class="toggle-label block overflow-hidden h-6 rounded-full cursor-pointer"></label>
                     </div>
@@ -61,12 +65,18 @@
         
         <!-- Admin Subnav -->
         <div id="admin-subnav" class="hidden bg-gray-50 border-b border-gray-200">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex overflow-x-auto hide-scrollbar">
-                <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm">Presupuesto</button>
-                <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Transacciones</button>
-                <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Cuentas</button>
-                <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Ajustes y Categorías</button>
-                <button onclick="app.setTab('data')" id="tab-data" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Base de Datos</button>
+            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between overflow-x-auto hide-scrollbar">
+                <div class="flex">
+                    <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm">Presupuesto</button>
+                    <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Transacciones</button>
+                    <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Cuentas</button>
+                    <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Ajustes y Reglas</button>
+                    <button onclick="app.setTab('data')" id="tab-data" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Base de Datos</button>
+                    <button onclick="app.setTab('help')" id="tab-help" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-regular fa-circle-question mr-1"></i>Ayuda</button>
+                </div>
+                <button onclick="reviewApp.openWizard()" class="ml-3 my-1.5 whitespace-nowrap bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 shrink-0 transition-colors">
+                    <i class="fa-solid fa-clipboard-check"></i> Iniciar Revisión
+                </button>
             </div>
         </div>
     </header>
@@ -89,14 +99,47 @@
         let APP_PIN = null;
 
         // --- UTILS & FORMATTING ---
-        const formatCurrency = (amount) => new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' }).format(amount);
+        const CURRENCY_FORMATTER = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+        const formatCurrency = (amount) => CURRENCY_FORMATTER.format(roundMoney(amount));
+        const roundMoney = (val) => {
+            const num = Number(val) || 0;
+            const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
+            return Math.abs(rounded) < 0.005 ? 0 : rounded;
+        };
+        const escapeHtml = (str) => String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
         const formatDate = (dateString) => {
-            if(!dateString) return '';
+            if (!dateString) return '';
             const [y, m, d] = dateString.split('-');
             return `${d}/${m}/${y}`;
         };
-        const generateId = () => Math.random().toString(36).substr(2, 9);
+        const parseLocalDate = (dateString) => {
+            if (!dateString || typeof dateString !== 'string') return null;
+            const [y, m, d] = dateString.split('-').map(Number);
+            if (!y || !m || !d) return null;
+            return new Date(y, m - 1, d);
+        };
+        const generateId = () => Math.random().toString(36).slice(2, 11);
         const getMonthString = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
+        const getPrevMonthString = (monthStr) => {
+            const [y, m] = monthStr.split('-').map(Number);
+            return getMonthString(new Date(y, m - 2, 1));
+        };
+        const getTodayLocalISO = () => {
+            const now = new Date();
+            return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        };
+        
+        const getFamilyAuthor = () => {
+            try { return localStorage.getItem('zb_family_author') || ''; } catch { return ''; }
+        };
+        const setFamilyAuthor = (name) => {
+            try { localStorage.setItem('zb_family_author', (name || '').trim()); } catch {}
+        };
         
         // --- TOAST & MODAL UI ---
         const ui = {
@@ -106,23 +149,33 @@
                 const colors = type === 'error' ? 'bg-red-600' : (type === 'success' ? 'bg-emerald-600' : 'bg-gray-800');
                 toast.className = `${colors} text-white px-6 py-3 rounded-lg shadow-lg transform transition-all duration-300 translate-y-10 opacity-0 flex items-center gap-3`;
                 const icon = type === 'error' ? 'fa-circle-exclamation' : (type === 'success' ? 'fa-check-circle' : 'fa-info-circle');
-                toast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${message}</span>`;
+                toast.innerHTML = `<i class="fa-solid ${icon}"></i> <span>${escapeHtml(message)}</span>`;
                 container.appendChild(toast);
                 requestAnimationFrame(() => toast.classList.remove('translate-y-10', 'opacity-0'));
                 setTimeout(() => { toast.classList.add('translate-y-10', 'opacity-0'); setTimeout(() => toast.remove(), 300); }, 3000);
             },
-            showModal: (title, bodyHtml, footerHtml = '') => {
+            showModal: (title, bodyHtml, footerHtml = '', sizeClass = 'max-w-lg') => {
                 const content = document.getElementById('modal-content');
-                content.innerHTML = `<div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50 sticky top-0 z-10 shrink-0"><h3 class="text-lg font-semibold text-gray-800">${title}</h3><button onclick="ui.closeModal()" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark text-xl"></i></button></div><div class="p-6 flex-1 overflow-y-auto">${bodyHtml}</div>${footerHtml ? `<div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end items-center gap-3 sticky bottom-0 shrink-0">${footerHtml}</div>` : ''}`;
+                content.className = `bg-white rounded-2xl shadow-2xl w-full ${sizeClass} overflow-hidden transform transition-all scale-100 max-h-[90vh] overflow-y-auto flex flex-col`;
+                content.innerHTML = `<div class="px-6 py-4 border-b border-gray-100 flex justify-between items-center bg-gray-50 sticky top-0 z-10 shrink-0"><h3 class="text-lg font-semibold text-gray-800">${escapeHtml(title)}</h3><button onclick="ui.closeModal()" class="text-gray-400 hover:text-gray-600"><i class="fa-solid fa-xmark text-xl"></i></button></div><div class="p-6 flex-1 overflow-y-auto">${bodyHtml}</div>${footerHtml ? `<div class="px-6 py-4 border-t border-gray-100 bg-gray-50 flex justify-end items-center gap-3 sticky bottom-0 shrink-0">${footerHtml}</div>` : ''}`;
                 document.getElementById('modal-overlay').classList.remove('hidden');
             },
             closeModal: () => document.getElementById('modal-overlay').classList.add('hidden')
         };
 
-        // --- ENCRIPTACIÓN AES-GCM ---
+        // --- ENCRIPTACIÓN AES-GCM (con caché de clave en memoria y chunking seguro) ---
         const cryptoEngine = {
+            _keyCache: { password: null, key: null },
             str2ab: (str) => new TextEncoder().encode(str),
-            ab2base64: (buffer) => btoa(String.fromCharCode.apply(null, new Uint8Array(buffer))),
+            ab2base64: (buffer) => {
+                const bytes = new Uint8Array(buffer);
+                const chunkSize = 0x8000;
+                const chunks = [];
+                for (let i = 0; i < bytes.length; i += chunkSize) {
+                    chunks.push(String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize)));
+                }
+                return btoa(chunks.join(''));
+            },
             base642ab: (base64) => {
                 const binaryString = atob(base64);
                 const len = binaryString.length;
@@ -134,13 +187,21 @@
                 if (!window.crypto || !window.crypto.subtle) {
                     throw new Error("Web Crypto API no soportada en este entorno.");
                 }
+                if (cryptoEngine._keyCache.password === password && cryptoEngine._keyCache.key) {
+                    return cryptoEngine._keyCache.key;
+                }
                 const enc = new TextEncoder();
                 const keyMaterial = await crypto.subtle.importKey("raw", enc.encode(password), { name: "PBKDF2" }, false, ["deriveKey"]);
                 const salt = enc.encode("ZeroBudget_Family_Salt_2026"); 
-                return await crypto.subtle.deriveKey(
+                const key = await crypto.subtle.deriveKey(
                     { name: "PBKDF2", salt: salt, iterations: 100000, hash: "SHA-256" },
                     keyMaterial, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]
                 );
+                cryptoEngine._keyCache = { password, key };
+                return key;
+            },
+            clearCache: () => {
+                cryptoEngine._keyCache = { password: null, key: null };
             },
             encryptData: async (dataObj, password) => {
                 const key = await cryptoEngine.deriveKey(password);
@@ -166,7 +227,15 @@
         // --- STATE & PERSISTENCE ---
         const store = {
             data: null,
-            requestPin: () => {
+            _saveTimer: null,
+            _isUploading: false,
+            _needsReupload: false,
+            _revision: 0,
+            touch: () => {
+                store._revision++;
+                engine.invalidateCache();
+            },
+            requestPin: (errorMsg = '') => {
                 return new Promise((resolve) => {
                     if (APP_PIN) { resolve(APP_PIN); return; }
                     
@@ -174,7 +243,8 @@
                         <div class="text-center space-y-4">
                             <div class="text-4xl mb-2">🔐</div>
                             <p class="text-sm text-gray-600">Introduce tu clave maestra para descifrar la base de datos familiar.</p>
-                            <input type="password" id="crypto-pin" class="w-full border-gray-300 rounded-lg shadow-sm p-3 text-center text-2xl tracking-[0.2em] focus:ring-emerald-500 outline-none" placeholder="••••">
+                            ${errorMsg ? `<p class="text-xs text-red-600 font-medium">${escapeHtml(errorMsg)}</p>` : ''}
+                            <input type="password" id="crypto-pin" class="w-full border border-gray-300 rounded-lg shadow-sm p-3 text-center text-2xl tracking-[0.2em] focus:ring-emerald-500 outline-none" placeholder="••••">
                         </div>
                     `;
                     const footer = `
@@ -188,13 +258,13 @@
                         const btn = document.getElementById('unlock-btn');
                         const handleUnlock = () => {
                             const p = input.value;
-                            if(p) { ui.closeModal(); APP_PIN = p; resolve(p); }
+                            if (p) { ui.closeModal(); APP_PIN = p; resolve(p); }
                             else { ui.showToast('El PIN no puede estar vacío', 'error'); }
                         };
-                        if(input && btn) {
+                        if (input && btn) {
                             input.focus();
                             btn.onclick = handleUnlock;
-                            input.addEventListener('keypress', (e) => { if (e.key === 'Enter') handleUnlock(); });
+                            input.addEventListener('keydown', (e) => { if (e.key === 'Enter') handleUnlock(); });
                         }
                     }, 100);
                 });
@@ -207,27 +277,33 @@
                     if (localEncrypted) {
                         try { 
                             store.data = await cryptoEngine.decryptData(localEncrypted, pin);
+                            store.touch();
                             app.initPostData();
                             app.render();
                             store.syncCloud(true, pin);
                             return;
-                        } catch(e) { 
+                        } catch (e) { 
                             console.warn("Fallo descifrado local, intentando nube:", e);
-                            localStorage.removeItem('zenbudget_data_enc');
                         }
                     }
 
-                    if(GAS_URL === 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') {
+                    if (GAS_URL === 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') {
                         store.data = store.generateMockData();
+                        store.touch();
                         await store.save(); 
+                        app.initPostData();
+                        app.render();
                         return;
                     }
 
                     await store.syncCloud(false, pin);
 
-                } catch(e) { 
+                } catch (e) { 
                     console.error("Error crítico en init:", e);
-                    if (!store.data) store.data = store.generateMockData();
+                    if (!store.data) {
+                        store.data = store.generateMockData();
+                        store.touch();
+                    }
                     ui.showToast("Modo de emergencia activado", "error");
                     app.initPostData();
                     app.render();
@@ -245,24 +321,38 @@
                     if (syncIcon) syncIcon.className = 'fa-solid fa-arrows-rotate fa-spin text-gray-400 text-lg';
                     
                     const response = await fetch(GAS_URL);
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
                     const serverJsonResponse = await response.json(); 
                     const encryptedPayloadBase64 = serverJsonResponse.payload;
                     
                     if (encryptedPayloadBase64 && encryptedPayloadBase64.length > 10) {
                         try {
-                            store.data = await cryptoEngine.decryptData(encryptedPayloadBase64, pin);
-                            const newEncrypted = await cryptoEngine.encryptData(store.data, pin);
-                            localStorage.setItem('zenbudget_data_enc', newEncrypted);
+                            const cloudData = await cryptoEngine.decryptData(encryptedPayloadBase64, pin);
+                            // Protege frente a sobrescrituras si hay cambios locales más recientes pendientes de subir
+                            const localTs = store.data?.settings?.lastModified || 0;
+                            const cloudTs = cloudData?.settings?.lastModified || 0;
+                            if (silent && store._needsReupload && localTs > cloudTs) {
+                                if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-up text-amber-500 text-lg';
+                                store._flushCloudSave();
+                                return;
+                            }
+
+                            store.data = cloudData;
+                            store.touch();
+                            localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64);
                             
                             app.initPostData();
                             app.render();
                             
                             if (!silent) ui.showToast("Sincronización completada", "success");
                             if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
-                        } catch(e) {
+                        } catch (e) {
+                            cryptoEngine.clearCache();
                             if (!silent) {
                                 ui.showToast("PIN incorrecto o base de datos ilegible", "error");
-                                APP_PIN = null; location.reload();
+                                APP_PIN = null;
+                                const retryPin = await store.requestPin("PIN incorrecto. Inténtalo de nuevo.");
+                                await store.syncCloud(false, retryPin);
                             }
                             if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
                         }
@@ -270,42 +360,102 @@
                         if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
                         if (!store.data) {
                             store.data = store.generateMockData();
+                            store.touch();
                             await store.save();
+                            app.initPostData();
+                            app.render();
                         }
                     }
-                } catch(e) { 
+                } catch (e) { 
                     if (!silent) ui.showToast("Fallo de red al sincronizar", "error");
                     if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
                 }
             },
             save: async () => {
                 if (!APP_PIN || !store.data) return;
+                if (!store.data.settings) store.data.settings = {};
+                store.data.settings.lastModified = Date.now();
+                store.touch();
+
                 try {
                     const encryptedPayloadBase64 = await cryptoEngine.encryptData(store.data, APP_PIN);
                     localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64);
                     
-                    if (GAS_URL !== 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') {
-                        const syncIcon = document.querySelector('#btn-force-sync i');
-                        if (syncIcon) syncIcon.className = 'fa-solid fa-arrows-rotate fa-spin text-gray-400 text-lg';
-                        
-                        fetch(GAS_URL, {
-                            method: 'POST',
-                            body: encryptedPayloadBase64,
-                            headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-                        }).then(r => {
-                            if (syncIcon) {
-                                syncIcon.className = 'fa-solid fa-cloud text-emerald-600 text-lg'; 
-                                setTimeout(() => { syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg'; }, 2000);
+                    if (GAS_URL === 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') return;
+
+                    // Debounce + cola serializada para evitar condiciones de carrera entre guardados rápidos
+                    store._needsReupload = true;
+                    clearTimeout(store._saveTimer);
+                    store._saveTimer = setTimeout(() => store._flushCloudSave(), 450);
+                } catch (e) {
+                    ui.showToast("Fallo crítico de encriptación al guardar.", "error");
+                }
+            },
+            _flushCloudSave: async () => {
+                if (store._isUploading || !store._needsReupload || !APP_PIN || !store.data) return;
+                store._isUploading = true;
+                store._needsReupload = false;
+                const syncIcon = document.querySelector('#btn-force-sync i');
+                if (syncIcon) syncIcon.className = 'fa-solid fa-arrows-rotate fa-spin text-gray-400 text-lg';
+
+                try {
+                    const payload = localStorage.getItem('zenbudget_data_enc') || await cryptoEngine.encryptData(store.data, APP_PIN);
+                    const r = await fetch(GAS_URL, {
+                        method: 'POST',
+                        body: payload,
+                        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+                    });
+                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                    if (syncIcon) {
+                        syncIcon.className = 'fa-solid fa-cloud text-emerald-600 text-lg';
+                        setTimeout(() => {
+                            if (!store._isUploading && !store._needsReupload && syncIcon) {
+                                syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
                             }
-                        }).catch(e => {
-                            if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
-                            ui.showToast("Sin conexión. Guardado en local.", "error");
-                        });
+                        }, 1800);
                     }
-                } catch(e) { ui.showToast("Fallo crítico de encriptación al guardar.", "error"); }
+                } catch (e) {
+                    store._needsReupload = true;
+                    if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
+                    ui.showToast("Sin conexión. Guardado en local.", "error");
+                } finally {
+                    store._isUploading = false;
+                    if (store._needsReupload) {
+                        clearTimeout(store._saveTimer);
+                        store._saveTimer = setTimeout(() => store._flushCloudSave(), 3000);
+                    }
+                }
+            },
+            backupBeforeMassOp: async () => {
+                if (!APP_PIN || !store.data) return;
+                try {
+                    const enc = await cryptoEngine.encryptData(store.data, APP_PIN);
+                    localStorage.setItem('zenbudget_backup_prev', enc);
+                    localStorage.setItem('zenbudget_backup_prev_ts', String(Date.now()));
+                } catch (e) { console.warn('No se pudo crear copia previa:', e); }
+            },
+            hasPrevBackup: () => {
+                try { return !!localStorage.getItem('zenbudget_backup_prev'); } catch { return false; }
+            },
+            restorePrevBackup: async () => {
+                if (!APP_PIN) return;
+                const enc = localStorage.getItem('zenbudget_backup_prev');
+                if (!enc) return ui.showToast("No hay copia previa disponible", "error");
+                if (!confirm("¿Restaurar la copia de seguridad local previa a la última importación?")) return;
+                try {
+                    const restored = await cryptoEngine.decryptData(enc, APP_PIN);
+                    store.data = restored;
+                    store.touch();
+                    app.initPostData();
+                    await store.save();
+                    app.render();
+                    ui.showToast("Copia previa restaurada", "success");
+                } catch (e) {
+                    ui.showToast("No se pudo descifrar la copia previa", "error");
+                }
             },
             exportJSON: () => {
-                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(store.data));
+                const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(store.data, null, 2));
                 const dlAnchorElem = document.createElement('a');
                 dlAnchorElem.setAttribute("href", dataStr);
                 dlAnchorElem.setAttribute("download", `zero_budget_backup_${store.data.settings.currentMonth}.json`);
@@ -314,14 +464,16 @@
             importJSON: (jsonString) => {
                 try {
                     const parsed = JSON.parse(jsonString);
-                    if(parsed && parsed.accounts && parsed.categories) {
+                    if (parsed && Array.isArray(parsed.accounts) && Array.isArray(parsed.categories)) {
+                        store.backupBeforeMassOp();
                         store.data = parsed;
-                        store.save(); 
-                        ui.showToast("Base de datos importada y cifrada", "success");
+                        store.touch();
                         app.initPostData(); 
+                        store.save(); 
                         app.render();
+                        ui.showToast("Base de datos importada y cifrada", "success");
                     } else throw new Error("Inválido");
-                } catch(e) { ui.showToast("Error importando", "error"); }
+                } catch (e) { ui.showToast("Error importando JSON", "error"); }
             },
             generateMockData: () => {
                 const tm = getMonthString(new Date());
@@ -330,81 +482,204 @@
                     categoryGroups: [{ id: 'grp_1', name: 'Gastos de Vivienda' }, { id: 'grp_2', name: 'Diario' }],
                     categories: [{ id: 'cat_1', groupId: 'grp_1', name: 'Alquiler/Hipoteca', type: 'fixed', target: 1000 }, { id: 'cat_2', groupId: 'grp_2', name: 'Supermercado', type: 'variable', target: 450 }],
                     transactions: [],
+                    payeeRules: [],
+                    reviews: [],
                     allocations: { [tm]: { 'cat_1': 1000, 'cat_2': 450 } },
                     expectedIncome: {},
-                    settings: { lastReconciled: `${tm}-01`, currentMonth: tm, isAdmin: true, activeTab: 'settings' }
+                    settings: { lastReconciled: `${tm}-01`, currentMonth: tm, isAdmin: true, activeTab: 'settings', lastModified: Date.now(), schemaVersion: 2 }
                 };
             }
         };
 
-        // --- FINANCIAL ENGINE ---
+        // --- FINANCIAL ENGINE (indexado en una sola pasada O(T + M*C)) ---
         const engine = {
-            getMonthsUpTo: (targetMonth) => {
-                let months = new Set([targetMonth]);
-                store.data.transactions.forEach(t => months.add(t.date.substring(0, 7)));
-                Object.keys(store.data.allocations).forEach(m => months.add(m));
-                return Array.from(months).sort();
+            _cache: null,
+            invalidateCache: () => { engine._cache = null; },
+            normalizePayee: (str) => String(str || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' '),
+            computeTxHash: (date, amount, payee, accountId) => `${date}|${roundMoney(amount).toFixed(2)}|${engine.normalizePayee(payee)}|${accountId || ''}`,
+            getTransferDelta: (t, accountId) => {
+                const mag = Math.abs(Number(t.amount) || 0);
+                if (t.accountId === accountId) return -mag;
+                if (t.transferAccountId === accountId) return mag;
+                return 0;
             },
-            getActivity: (categoryId, month) => store.data.transactions.filter(t => t.categoryId === categoryId && t.date.startsWith(month)).reduce((sum, t) => sum + t.amount, 0),
-            getCategoryAvailable: (categoryId, targetMonth) => {
-                let available = 0;
-                for (let m of engine.getMonthsUpTo(targetMonth)) {
-                    if (m > targetMonth) break;
-                    available += ((store.data.allocations[m] && store.data.allocations[m][categoryId]) ? store.data.allocations[m][categoryId] : 0) + engine.getActivity(categoryId, m);
+            suggestCategory: (payee) => {
+                const norm = engine.normalizePayee(payee);
+                if (!norm || !Array.isArray(store.data?.payeeRules)) return '';
+                for (const rule of store.data.payeeRules) {
+                    const pat = engine.normalizePayee(rule.pattern);
+                    if (pat && norm.includes(pat)) return rule.categoryId || '';
                 }
-                return available;
+                return '';
             },
-            getExpectedIncome: (month) => store.data.expectedIncome?.[month] || 0,
+            getIndex: () => {
+                if (engine._cache && engine._cache.revision === store._revision) return engine._cache;
+                const data = store.data || { transactions: [], allocations: {}, categories: [] };
+                const monthsSet = new Set();
+                const activityByMonthCat = {};
+                const cashByMonth = {};
+                const accountBalances = {};
+                const categoryMap = {};
+                const accountMap = {};
+                const existingHashes = new Set();
+
+                (data.categories || []).forEach(c => { categoryMap[c.id] = c; });
+                (data.accounts || []).forEach(a => { accountMap[a.id] = a; });
+
+                Object.keys(data.allocations || {}).forEach(m => monthsSet.add(m));
+
+                for (const t of (data.transactions || [])) {
+                    const amount = Number(t.amount) || 0;
+                    const month = typeof t.date === 'string' ? t.date.substring(0, 7) : '';
+                    const isTransfer = t.type === 'transfer' && t.transferAccountId;
+                    if (month) monthsSet.add(month);
+
+                    // Registrar huella para deduplicación CSV
+                    if (t.hash) existingHashes.add(t.hash);
+                    else if (t.date && !isTransfer) existingHashes.add(engine.computeTxHash(t.date, amount, t.payee, t.accountId));
+
+                    if (isTransfer) {
+                        // Las transferencias internas mueven saldo entre cuentas pero NO afectan ingresos/gastos/presupuesto
+                        const mag = Math.abs(amount);
+                        if (t.accountId) accountBalances[t.accountId] = (accountBalances[t.accountId] || 0) - mag;
+                        if (t.transferAccountId) accountBalances[t.transferAccountId] = (accountBalances[t.transferAccountId] || 0) + mag;
+                        continue;
+                    }
+
+                    if (month) {
+                        cashByMonth[month] = (cashByMonth[month] || 0) + amount;
+                        if (t.categoryId) {
+                            if (!activityByMonthCat[month]) activityByMonthCat[month] = {};
+                            activityByMonthCat[month][t.categoryId] = (activityByMonthCat[month][t.categoryId] || 0) + amount;
+                        }
+                    }
+                    if (t.accountId) {
+                        accountBalances[t.accountId] = (accountBalances[t.accountId] || 0) + amount;
+                    }
+                }
+
+                const sortedMonths = Array.from(monthsSet).sort();
+                const cumulativeCash = {};
+                let runningCash = 0;
+                for (const m of sortedMonths) {
+                    runningCash += cashByMonth[m] || 0;
+                    cumulativeCash[m] = roundMoney(runningCash);
+                }
+
+                // Disponibilidad acumulada por mes y categoría
+                const availableByMonthCat = {};
+                const runningCat = {};
+                for (const m of sortedMonths) {
+                    availableByMonthCat[m] = {};
+                    const monthAllocs = data.allocations?.[m] || {};
+                    const monthActs = activityByMonthCat[m] || {};
+                    for (const c of (data.categories || [])) {
+                        const prev = runningCat[c.id] || 0;
+                        const next = roundMoney(prev + (Number(monthAllocs[c.id]) || 0) + (Number(monthActs[c.id]) || 0));
+                        runningCat[c.id] = next;
+                        availableByMonthCat[m][c.id] = next;
+                    }
+                }
+
+                engine._cache = {
+                    revision: store._revision,
+                    sortedMonths,
+                    activityByMonthCat,
+                    availableByMonthCat,
+                    cumulativeCash,
+                    accountBalances,
+                    categoryMap,
+                    accountMap,
+                    existingHashes
+                };
+                return engine._cache;
+            },
+            getMonthsUpTo: (targetMonth) => {
+                const idx = engine.getIndex();
+                const result = idx.sortedMonths.filter(m => m <= targetMonth);
+                if (!result.includes(targetMonth)) result.push(targetMonth);
+                return result;
+            },
+            getActivity: (categoryId, month) => roundMoney(engine.getIndex().activityByMonthCat[month]?.[categoryId] || 0),
+            getAccountBalance: (accountId) => roundMoney(engine.getIndex().accountBalances[accountId] || 0),
+            getCategoryAvailable: (categoryId, targetMonth) => {
+                const idx = engine.getIndex();
+                if (idx.availableByMonthCat[targetMonth] && idx.availableByMonthCat[targetMonth][categoryId] !== undefined) {
+                    return idx.availableByMonthCat[targetMonth][categoryId];
+                }
+                // Si targetMonth no tiene datos propios, buscamos el último mes <= targetMonth
+                for (let i = idx.sortedMonths.length - 1; i >= 0; i--) {
+                    const m = idx.sortedMonths[i];
+                    if (m <= targetMonth) {
+                        return idx.availableByMonthCat[m]?.[categoryId] || 0;
+                    }
+                }
+                return 0;
+            },
+            getExpectedIncome: (month) => roundMoney(store.data.expectedIncome?.[month] || 0),
             getToBeAssigned: (month) => {
-                const cash = store.data.transactions.filter(t => t.date.substring(0, 7) <= month).reduce((sum, t) => sum + t.amount, 0);
+                const idx = engine.getIndex();
+                let cash = 0;
+                for (let i = idx.sortedMonths.length - 1; i >= 0; i--) {
+                    const m = idx.sortedMonths[i];
+                    if (m <= month) { cash = idx.cumulativeCash[m] || 0; break; }
+                }
                 const expected = engine.getExpectedIncome(month);
                 let catAvailable = 0;
-                store.data.categories.forEach(c => { const avail = engine.getCategoryAvailable(c.id, month); if (avail > 0) catAvailable += avail; });
-                return cash + expected - catAvailable;
+                for (const c of store.data.categories) {
+                    const avail = engine.getCategoryAvailable(c.id, month);
+                    if (avail > 0) catAvailable += avail;
+                }
+                return roundMoney(cash + expected - catAvailable);
             },
             getMonthlyTarget: (c, currentMonth) => {
-                if (!c.targetDate || typeof c.targetDate !== 'string') return c.target || 0;
-                if (!c.targetDate.includes('-')) return c.target || 0; 
-                
-                const targetM = c.targetDate; // YYYY-MM
-                let p1 = currentMonth.split('-'), p2 = targetM.split('-');
-                let monthsDiff = (parseInt(p2[0]) - parseInt(p1[0])) * 12 + (parseInt(p2[1]) - parseInt(p1[1])) + 1;
-                
-                let prevD = new Date(p1[0], p1[1]-2, 1);
-                let prevMonthStr = getMonthString(prevD);
-                let availableSoFar = engine.getCategoryAvailable(c.id, prevMonthStr);
-                
-                let remainingAmount = c.target - availableSoFar;
+                if (!c.targetDate || typeof c.targetDate !== 'string' || !c.targetDate.includes('-')) return c.target || 0;
+                const [cy, cm] = currentMonth.split('-').map(Number);
+                const [ty, tm] = c.targetDate.split('-').map(Number);
+                const monthsDiff = (ty - cy) * 12 + (tm - cm) + 1;
+                const prevMonthStr = getPrevMonthString(currentMonth);
+                const availableSoFar = engine.getCategoryAvailable(c.id, prevMonthStr);
+                const remainingAmount = roundMoney((c.target || 0) - availableSoFar);
                 if (remainingAmount <= 0) return 0;
-                if (monthsDiff <= 0) return remainingAmount; 
-                
-                return remainingAmount / monthsDiff;
+                if (monthsDiff <= 0) return remainingAmount;
+                return roundMoney(remainingAmount / monthsDiff);
             },
             getAgeOfMoney: () => {
-                let inflows = store.data.transactions.filter(t => t.amount > 0).sort((a,b) => a.date.localeCompare(b.date));
-                let outflows = store.data.transactions.filter(t => t.amount < 0).sort((a,b) => a.date.localeCompare(b.date));
-                let buckets = inflows.map(t => ({ date: new Date(t.date), amount: t.amount }));
-                let aomList = [];
-                for (let out of outflows) {
-                    let expenseAmount = Math.abs(out.amount);
-                    let expenseDate = new Date(out.date);
+                const inflows = [];
+                const outflows = [];
+                for (const t of store.data.transactions) {
+                    if (t.type === 'transfer') continue;
+                    const dt = parseLocalDate(t.date);
+                    if (!dt) continue;
+                    const ts = dt.getTime();
+                    if (t.amount > 0) inflows.push({ ts, amount: t.amount });
+                    else if (t.amount < 0) outflows.push({ ts, amount: Math.abs(t.amount) });
+                }
+                if (inflows.length === 0 || outflows.length === 0) return 0;
+                inflows.sort((a, b) => a.ts - b.ts);
+                outflows.sort((a, b) => a.ts - b.ts);
+                const aomList = [];
+                let bIdx = 0;
+                for (const out of outflows) {
+                    let expenseAmount = out.amount;
                     let age = 0;
-                    let initial = expenseAmount;
-                    while (expenseAmount > 0 && buckets.length > 0) {
-                        let toTake = Math.min(expenseAmount, buckets[0].amount);
-                        age += Math.floor(Math.abs(expenseDate - buckets[0].date) / 86400000) * (toTake / initial);
-                        expenseAmount -= toTake; buckets[0].amount -= toTake;
-                        if (buckets[0].amount <= 0) buckets.shift();
+                    const initial = expenseAmount;
+                    while (expenseAmount > 0 && bIdx < inflows.length) {
+                        const bucket = inflows[bIdx];
+                        const toTake = Math.min(expenseAmount, bucket.amount);
+                        age += Math.floor(Math.abs(out.ts - bucket.ts) / 86400000) * (toTake / initial);
+                        expenseAmount -= toTake;
+                        bucket.amount -= toTake;
+                        if (bucket.amount <= 0.0001) bIdx++;
                     }
                     aomList.push(age);
                 }
-                if (aomList.length === 0) return 0;
-                return Math.round(aomList.slice(-10).reduce((a,b) => a + b, 0) / Math.min(aomList.length, 10));
+                const tail = aomList.slice(-10);
+                return Math.round(tail.reduce((a, b) => a + b, 0) / tail.length);
             },
             autoAssignMonth: (month) => {
                 if (!store.data.allocations[month]) store.data.allocations[month] = {};
-                let p = month.split('-');
-                let prevMonth = getMonthString(new Date(p[0], p[1]-2, 1));
+                const prevMonth = getPrevMonthString(month);
                 let tba = engine.getToBeAssigned(month);
 
                 store.data.categories.forEach(c => {
@@ -412,22 +687,28 @@
                     let toAssign = 0;
                     
                     if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
-                        let monthlyReq = engine.getMonthlyTarget(c, month);
-                        toAssign = Math.max(0, monthlyReq - assigned);
+                        const monthlyReq = engine.getMonthlyTarget(c, month);
+                        toAssign = Math.max(0, roundMoney(monthlyReq - assigned));
                     } else {
                         toAssign = c.type === 'variable' 
-                            ? Math.max(0, c.target - Math.max(0, engine.getCategoryAvailable(c.id, prevMonth))) - assigned 
-                            : (c.target || 0) - assigned;
+                            ? Math.max(0, roundMoney((c.target || 0) - Math.max(0, engine.getCategoryAvailable(c.id, prevMonth)) - assigned))
+                            : Math.max(0, roundMoney((c.target || 0) - assigned));
                     }
                     
                     if (toAssign > 0 && tba >= toAssign) {
-                        store.data.allocations[month][c.id] = assigned + toAssign;
-                        tba -= toAssign;
+                        store.data.allocations[month][c.id] = roundMoney(assigned + toAssign);
+                        tba = roundMoney(tba - toAssign);
                     }
                 });
                 store.save(); app.render(); ui.showToast("Asignación completada", "success");
             },
-            getDaysSinceReconciliation: () => store.data.settings.lastReconciled ? Math.floor(Math.abs(new Date() - new Date(store.data.settings.lastReconciled)) / 86400000) : "?"
+            getDaysSinceReconciliation: () => {
+                const last = parseLocalDate(store.data.settings.lastReconciled);
+                if (!last) return "?";
+                const now = new Date();
+                const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+                return Math.max(0, Math.floor((today - last) / 86400000));
+            }
         };
 
         // --- VIEWS & CONTROLLERS ---
@@ -437,12 +718,16 @@
             },
             initPostData: () => {
                 if (store.data) {
-                    if(!store.data.expectedIncome) store.data.expectedIncome = {};
+                    if (!store.data.expectedIncome) store.data.expectedIncome = {};
+                    if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+                    if (!Array.isArray(store.data.reviews)) store.data.reviews = [];
+                    if (!store.data.settings) store.data.settings = {};
+                    store.data.settings.schemaVersion = 2;
                     // Adaptación retroactiva
                     store.data.categories.forEach(c => {
                         if (c.targetDate === undefined) c.targetDate = null;
                     });
-                    document.getElementById('mode-toggle').checked = store.data.settings.isAdmin;
+                    document.getElementById('mode-toggle').checked = !!store.data.settings.isAdmin;
                 }
             },
             toggleMode: () => { store.data.settings.isAdmin = document.getElementById('mode-toggle').checked; store.save(); app.render(); },
@@ -455,28 +740,41 @@
                 const acc = store.data.accounts.find(a => a.id === accountId);
                 if (!acc) return;
                 
-                const txs = store.data.transactions.filter(t => t.accountId === accountId).sort((a, b) => b.date.localeCompare(a.date));
+                const txs = store.data.transactions
+                    .filter(t => t.accountId === accountId || (t.type === 'transfer' && t.transferAccountId === accountId))
+                    .sort((a, b) => b.date.localeCompare(a.date));
+                const idx = engine.getIndex();
                 
                 let body = `<div class="space-y-3">`;
                 if (txs.length === 0) {
                     body += `<div class="text-center text-gray-500 py-4 text-sm">No hay movimientos registrados en esta cuenta.</div>`;
                 } else {
                     txs.forEach(t => {
+                        const isTransfer = t.type === 'transfer' && t.transferAccountId;
+                        const displayAmt = isTransfer ? engine.getTransferDelta(t, accountId) : t.amount;
+                        let badge = '';
+                        if (isTransfer) {
+                            const otherId = t.accountId === accountId ? t.transferAccountId : t.accountId;
+                            const otherName = idx.accountMap[otherId]?.name || 'Otra cuenta';
+                            badge = `<span class="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded text-[10px]">⇄ ${displayAmt < 0 ? 'A' : 'De'} ${escapeHtml(otherName)}</span>`;
+                        } else if (t.categoryId && idx.categoryMap[t.categoryId]) {
+                            badge = `<span class="bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(idx.categoryMap[t.categoryId].name)}</span>`;
+                        }
                         body += `
                         <div class="flex justify-between items-center border-b border-gray-100 pb-3 last:border-0 last:pb-0">
                             <div>
-                                <div class="font-medium text-gray-800 text-sm">${t.payee}</div>
-                                <div class="text-xs text-gray-400">${formatDate(t.date)}</div>
+                                <div class="font-medium text-gray-800 text-sm">${escapeHtml(t.payee)}</div>
+                                <div class="text-xs text-gray-400 flex items-center gap-2">${formatDate(t.date)}${badge}</div>
                             </div>
-                            <div class="font-bold text-sm ${t.amount > 0 ? 'text-emerald-600' : 'text-gray-900'}">
-                                ${formatCurrency(t.amount)}
+                            <div class="font-bold text-sm ${displayAmt > 0 ? 'text-emerald-600' : 'text-gray-900'}">
+                                ${formatCurrency(displayAmt)}
                             </div>
                         </div>`;
                     });
                 }
                 body += `</div>`;
                 
-                const bal = txs.reduce((s, t) => s + t.amount, 0);
+                const bal = engine.getAccountBalance(accountId);
                 
                 ui.showModal(`Movimientos: ${acc.name}`, body, `
                     <div class="flex-1 text-left"><span class="text-xs text-gray-500 uppercase">Saldo Total:</span> <span class="font-bold ml-1 ${bal < 0 && acc.type === 'credit' ? 'text-red-600' : ''} text-lg">${formatCurrency(bal)}</span></div>
@@ -488,13 +786,14 @@
                 if(!store.data) return;
                 const isAdmin = store.data.settings.isAdmin;
                 const m = store.data.settings.currentMonth.split('-');
-                document.getElementById('current-month-display').innerText = `${['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][parseInt(m[1])-1]} ${m[0]}`;
+                document.getElementById('current-month-display').innerText = `${['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][parseInt(m[1], 10)-1]} ${m[0]}`;
                 
                 if (isAdmin) {
                     document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
                     document.getElementById('admin-subnav').classList.remove('hidden');
-                    ['budget', 'transactions', 'accounts', 'settings', 'data'].forEach(t => {
+                    ['budget', 'transactions', 'accounts', 'settings', 'data', 'help'].forEach(t => {
                         const el = document.getElementById(`tab-${t}`);
+                        if (!el) return;
                         if(store.data.settings.activeTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
                         else el.classList.replace('border-emerald-500', 'border-transparent'), el.classList.replace('text-emerald-600', 'text-gray-500');
                     });
@@ -503,6 +802,7 @@
                     else if(store.data.settings.activeTab === 'accounts') app.renderAdminAccounts();
                     else if(store.data.settings.activeTab === 'settings') settingsApp.renderAdminSettings();
                     else if(store.data.settings.activeTab === 'data') app.renderAdminData();
+                    else if(store.data.settings.activeTab === 'help') helpApp.renderTab();
                 } else {
                     document.getElementById('nav-month-selector').classList.replace('flex', 'hidden');
                     document.getElementById('admin-subnav').classList.add('hidden');
@@ -513,16 +813,18 @@
             // --- VIEWER MODE ---
             renderViewer: () => {
                 const month = store.data.settings.currentMonth;
-                let html = `<div class="max-w-3xl mx-auto space-y-6 pb-20"><div class="grid grid-cols-2 gap-4"><div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold ${engine.getDaysSinceReconciliation() > 7 ? 'text-red-500' : 'text-emerald-600'}">${engine.getDaysSinceReconciliation()}</span><span class="text-sm text-gray-500">días</span></div></div><div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Edad del Dinero</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold text-indigo-600">${engine.getAgeOfMoney()}</span><span class="text-sm text-gray-500">días</span></div></div></div>`;
+                const daysSinceRec = engine.getDaysSinceReconciliation();
+                const isRecStale = typeof daysSinceRec === 'number' && daysSinceRec > 7;
+                let html = `<div class="max-w-3xl mx-auto space-y-6 pb-20"><div class="grid grid-cols-2 gap-4"><div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold ${isRecStale ? 'text-red-500' : 'text-emerald-600'}">${daysSinceRec}</span><span class="text-sm text-gray-500">días</span></div></div><div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Edad del Dinero</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold text-indigo-600">${engine.getAgeOfMoney()}</span><span class="text-sm text-gray-500">días</span></div></div></div>`;
                 store.data.categoryGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
                     if(cats.length === 0) return;
-                    html += `<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden"><div class="bg-gray-50 px-4 py-3 border-b border-gray-100"><h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">${g.name}</h2></div><div class="divide-y divide-gray-50">`;
+                    html += `<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden"><div class="bg-gray-50 px-4 py-3 border-b border-gray-100"><h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">${escapeHtml(g.name)}</h2></div><div class="divide-y divide-gray-50">`;
                     cats.forEach(c => {
                         const available = engine.getCategoryAvailable(c.id, month); 
                         const activity = engine.getActivity(c.id, month); 
-                        const spent = Math.abs(activity); 
-                        const totalFunding = available - activity; 
+                        const spent = activity < 0 ? Math.abs(activity) : 0; 
+                        const totalFunding = roundMoney(available - activity); 
                         
                         const ratio = totalFunding > 0 ? Math.max(0, Math.min(100, (spent / totalFunding) * 100)) : (spent > 0 ? 100 : 0);
                         
@@ -541,7 +843,7 @@
                         html += `
                         <div class="p-4 hover:bg-gray-50 transition-colors flex justify-between items-center">
                             <div class="flex-1">
-                                <h3 class="font-medium text-gray-800">${c.name}</h3>
+                                <h3 class="font-medium text-gray-800">${escapeHtml(c.name)}</h3>
                                 <div class="text-xs text-gray-400 mt-0.5">${subtitleText}</div>
                             </div>
                             <div class="flex items-center gap-4">
@@ -560,16 +862,17 @@
                 
                 // SECCIÓN CUENTAS EN MODO VISOR
                 if (store.data.accounts.length > 0) {
+                    const typeLabels = { checking: 'Corriente', saving: 'Ahorro', cash: 'Efectivo', credit: 'Tarjeta de Crédito' };
                     html += `<div class="mt-8 mb-4 flex items-center justify-between"><h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuentas y Saldos</h2></div>`;
                     html += `<div class="grid grid-cols-1 sm:grid-cols-2 gap-4">`;
                     
                     store.data.accounts.forEach(a => {
-                        const b = store.data.transactions.filter(t => t.accountId === a.id).reduce((s, t) => s + t.amount, 0); 
+                        const b = engine.getAccountBalance(a.id); 
                         html += `
                         <div onclick="app.viewAccountTxs('${a.id}')" class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex justify-between items-center cursor-pointer hover:border-emerald-300 transition-colors">
                             <div>
-                                <div class="font-medium text-gray-800">${a.name}</div>
-                                <div class="text-xs text-gray-400 capitalize">${a.type === 'credit' ? 'Tarjeta de Crédito' : (a.type === 'checking' ? 'Corriente' : (a.type === 'saving' ? 'Ahorro' : 'Efectivo'))}</div>
+                                <div class="font-medium text-gray-800">${escapeHtml(a.name)}</div>
+                                <div class="text-xs text-gray-400">${typeLabels[a.type] || 'Otra'}</div>
                             </div>
                             <div class="text-right flex flex-col items-end">
                                 <span class="font-bold text-lg ${b < 0 && a.type === 'credit' ? 'text-red-600' : 'text-gray-900'}">${formatCurrency(b)}</span>
@@ -586,9 +889,10 @@
             // --- ADMIN BUDGET ---
             renderAdminBudget: () => {
                 const month = store.data.settings.currentMonth;
+                const prevMonth = getPrevMonthString(month);
                 const expected = engine.getExpectedIncome(month);
                 const tba = engine.getToBeAssigned(month);
-                const realCash = tba - expected;
+                const realCash = roundMoney(tba - expected);
                 
                 let html = `<div class="max-w-5xl mx-auto space-y-6 pb-20">
                     <div class="${tba >= 0 ? 'bg-emerald-600' : 'bg-red-600'} text-white rounded-xl shadow-lg p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -615,7 +919,7 @@
                 store.data.categoryGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
                     if(cats.length === 0) return;
-                    html += `<tr class="bg-gray-50/50"><td colspan="4" class="p-3 pl-4 text-xs font-bold text-gray-700 uppercase">${g.name}</td></tr>`;
+                    html += `<tr class="bg-gray-50/50"><td colspan="4" class="p-3 pl-4 text-xs font-bold text-gray-700 uppercase">${escapeHtml(g.name)}</td></tr>`;
                     cats.forEach(c => {
                         const assigned = store.data.allocations[month]?.[c.id] || 0;
                         const act = engine.getActivity(c.id, month);
@@ -625,99 +929,185 @@
                         if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
                             let [ty, tm] = c.targetDate.split('-');
                             let monthlyReq = engine.getMonthlyTarget(c, month);
-                            if (monthlyReq === 0 && (c.target - engine.getCategoryAvailable(c.id, getMonthString(new Date(month.split('-')[0], month.split('-')[1]-2, 1))) <= 0)) {
+                            if (monthlyReq === 0 && (roundMoney((c.target || 0) - engine.getCategoryAvailable(c.id, prevMonth)) <= 0)) {
                                 metaText = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i> Objetivo Completado (${tm}/${ty})</span>`;
                             } else {
                                 metaText = `Objetivo: ${formatCurrency(c.target)} para ${tm}/${ty} (Sugiere: ${formatCurrency(monthlyReq)})`;
                             }
                         }
 
-                        html += `<tr class="hover:bg-gray-50"><td class="p-4"><div class="font-medium text-gray-900">${c.name}</div><div class="text-xs text-gray-400">${metaText}</div></td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" onchange="app.updateAllocation('${month}', '${c.id}', this.value)" class="w-full border border-gray-300 rounded-lg py-1.5 px-2 text-right focus:ring-emerald-500 outline-none text-sm"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span onclick="if(${disp} < 0) app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp)})" class="px-3 py-1 rounded-full text-sm ${disp < 0 ? 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200' : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100')}">${formatCurrency(disp)}</span></td></tr>`;
+                        html += `<tr class="hover:bg-gray-50"><td class="p-4"><div class="font-medium text-gray-900">${escapeHtml(c.name)}</div><div class="text-xs text-gray-400">${metaText}</div></td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" onchange="app.updateAllocation('${month}', '${c.id}', this.value)" class="w-full border border-gray-300 rounded-lg py-1.5 px-2 text-right focus:ring-emerald-500 outline-none text-sm"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span onclick="if(${disp} < 0) app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})" class="px-3 py-1 rounded-full text-sm ${disp < 0 ? 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200' : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100')}">${formatCurrency(disp)}</span></td></tr>`;
                     });
                 });
                 document.getElementById('main-content').innerHTML = html + `</tbody></table></div></div>`;
             },
             updateAllocation: (month, catId, valStr) => {
                 if(!store.data.allocations[month]) store.data.allocations[month] = {};
-                store.data.allocations[month][catId] = isNaN(parseFloat(valStr)) ? 0 : parseFloat(valStr);
+                const parsed = parseFloat(valStr);
+                store.data.allocations[month][catId] = isNaN(parsed) ? 0 : roundMoney(parsed);
                 store.save(); app.render();
             },
             updateExpectedIncome: (month, valStr) => {
                 if(!store.data.expectedIncome) store.data.expectedIncome = {};
-                store.data.expectedIncome[month] = isNaN(parseFloat(valStr)) ? 0 : parseFloat(valStr);
+                const parsed = parseFloat(valStr);
+                store.data.expectedIncome[month] = isNaN(parsed) ? 0 : roundMoney(parsed);
                 store.save(); app.render();
             },
             openCoverModal: (month, targetId, amountNeeded) => {
                 let opts = '';
                 store.data.categories.forEach(c => {
                     const avail = engine.getCategoryAvailable(c.id, month);
-                    if(c.id !== targetId && avail > 0) opts += `<option value="${c.id}">${c.name} (${formatCurrency(avail)} disp.)</option>`;
+                    if(c.id !== targetId && avail > 0) opts += `<option value="${c.id}">${escapeHtml(c.name)} (${formatCurrency(avail)} disp.)</option>`;
                 });
                 if(!opts) return ui.showToast("Sin saldo positivo para cubrir", "error");
-                ui.showModal('Cubrir Descubierto', `<p class="mb-4 text-sm text-gray-600">Mueve dinero para cubrir <strong>${formatCurrency(-amountNeeded)}</strong>.</p><select id="cov-src" class="w-full p-2 border rounded-lg mb-4">${opts}</select><input type="number" id="cov-amt" value="${amountNeeded.toFixed(2)}" class="w-full p-2 border rounded-lg">`, `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-50 rounded-lg border">Cancelar</button><button onclick="app.executeCover('${month}', '${targetId}')" class="px-4 py-2 bg-emerald-600 text-white rounded-lg">Cubrir</button>`);
+                ui.showModal('Cubrir Descubierto', `<p class="mb-4 text-sm text-gray-600">Mueve dinero para cubrir <strong>${formatCurrency(-amountNeeded)}</strong>.</p><select id="cov-src" class="w-full p-2 border rounded-lg mb-4">${opts}</select><input type="number" step="0.01" id="cov-amt" value="${Number(amountNeeded).toFixed(2)}" class="w-full p-2 border rounded-lg">`, `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-50 rounded-lg border">Cancelar</button><button onclick="app.executeCover('${month}', '${targetId}')" class="px-4 py-2 bg-emerald-600 text-white rounded-lg">Cubrir</button>`);
             },
             executeCover: (month, targetId) => {
-                const srcId = document.getElementById('cov-src').value, amt = parseFloat(document.getElementById('cov-amt').value);
+                const srcId = document.getElementById('cov-src').value, amt = roundMoney(parseFloat(document.getElementById('cov-amt').value));
                 if(isNaN(amt) || amt <= 0) return;
                 if(!store.data.allocations[month]) store.data.allocations[month] = {};
-                store.data.allocations[month][srcId] = (store.data.allocations[month][srcId] || 0) - amt;
-                store.data.allocations[month][targetId] = (store.data.allocations[month][targetId] || 0) + amt;
+                store.data.allocations[month][srcId] = roundMoney((store.data.allocations[month][srcId] || 0) - amt);
+                store.data.allocations[month][targetId] = roundMoney((store.data.allocations[month][targetId] || 0) + amt);
                 store.save(); ui.closeModal(); app.render(); ui.showToast("Transferido", "success");
             },
             
             // --- ADMIN TRANSACTIONS ---
             renderAdminTransactions: () => {
                 const txs = [...store.data.transactions].sort((a, b) => b.date.localeCompare(a.date));
+                const idx = engine.getIndex();
                 let catOpts = `<option value="">-- Ingreso a Asignar --</option>`, accOpts = '';
-                store.data.categories.forEach(c => catOpts += `<option value="${c.id}">${c.name}</option>`);
-                store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${a.name}</option>`);
+                store.data.categories.forEach(c => catOpts += `<option value="${c.id}">${escapeHtml(c.name)}</option>`);
+                store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
                 
                 const today = new Date();
                 const currentM = store.data.settings.currentMonth;
-                let defaultDate = today.toISOString().split('T')[0];
+                let defaultDate = getTodayLocalISO();
                 if (currentM !== getMonthString(today)) {
                     defaultDate = `${currentM}-01`;
                 }
 
-                let html = `<div class="max-w-6xl mx-auto space-y-6 pb-20"><div class="bg-white rounded-xl shadow-sm border p-5"><div class="grid grid-cols-1 md:grid-cols-6 gap-4 items-end"><div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="tx-date" value="${defaultDate}" class="w-full border p-2 rounded-lg text-sm"></div><div class="md:col-span-2"><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="tx-payee" class="w-full border p-2 rounded-lg text-sm"></div><div><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="tx-cat" class="w-full border p-2 rounded-lg text-sm">${catOpts}</select></div><div><label class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div><div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 text-white rounded-lg px-4 py-2"><i class="fa-solid fa-plus"></i></button></div></div></div></div><div class="bg-white rounded-xl shadow-sm border overflow-x-auto"><table class="w-full text-left"><thead class="bg-gray-50 border-b text-xs uppercase text-gray-500"><th class="p-4 w-12"><i class="fa-solid fa-check-double"></i></th><th class="p-4">Fecha</th><th class="p-4">Beneficiario / Cuenta</th><th class="p-4 hidden md:table-cell">Cuenta</th><th class="p-4 text-right">Importe</th><th class="p-4 w-12"></th></thead><tbody class="divide-y divide-gray-100 text-sm">`;
+                let html = `<div class="max-w-6xl mx-auto space-y-6 pb-20">
+                    <div class="bg-white rounded-xl shadow-sm border p-5 space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
+                                <button type="button" id="tx-mode-std" onclick="app.setTxFormMode('standard')" class="px-3 py-1 rounded-md bg-white text-emerald-700 shadow-sm">Movimiento</button>
+                                <button type="button" id="tx-mode-trf" onclick="app.setTxFormMode('transfer')" class="px-3 py-1 rounded-md text-gray-600 hover:text-gray-800">⇄ Transferencia interna</button>
+                            </div>
+                            <span id="tx-rule-hint" class="text-[11px] text-emerald-700 hidden"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Regla aplicada automáticamente</span>
+                        </div>
+                        <input type="hidden" id="tx-type" value="standard">
+                        <div class="grid grid-cols-1 md:grid-cols-6 gap-4 items-end">
+                            <div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="tx-date" value="${defaultDate}" class="w-full border p-2 rounded-lg text-sm"></div>
+                            <div class="md:col-span-2"><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="tx-payee" oninput="app.onPayeeInput(this.value)" placeholder="Ej. Mercadona, Nómina, Traspaso Ahorro..." class="w-full border p-2 rounded-lg text-sm"></div>
+                            <div id="tx-cat-wrap"><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="tx-cat" class="w-full border p-2 rounded-lg text-sm">${catOpts}</select></div>
+                            <div id="tx-dest-wrap" class="hidden"><label class="block text-xs text-gray-500 mb-1">Cuenta destino</label><select id="tx-dest-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
+                            <div><label id="tx-acc-label" class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
+                        </div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border overflow-x-auto"><table class="w-full text-left"><thead class="bg-gray-50 border-b text-xs uppercase text-gray-500"><th class="p-4 w-12"><i class="fa-solid fa-check-double"></i></th><th class="p-4">Fecha</th><th class="p-4">Beneficiario / Categoría</th><th class="p-4 hidden md:table-cell">Cuenta</th><th class="p-4 text-right">Importe</th><th class="p-4 w-12"></th></thead><tbody class="divide-y divide-gray-100 text-sm">`;
                 
                 if(store.data.accounts.length === 0) {
                     html += `<tr><td colspan="6" class="p-8 text-center text-gray-500">Crea una cuenta en 'Cuentas' antes de añadir transacciones.</td></tr>`;
+                } else if (txs.length === 0) {
+                    html += `<tr><td colspan="6" class="p-8 text-center text-gray-400">No hay movimientos registrados todavía. Añade uno arriba o importa un CSV en 'Base de Datos'.</td></tr>`;
                 } else {
                     txs.forEach(t => { 
-                        const acc = store.data.accounts.find(a => a.id === t.accountId);
+                        const isTransfer = t.type === 'transfer' && t.transferAccountId;
+                        const acc = idx.accountMap[t.accountId];
                         const accName = acc ? acc.name : 'Desconocida';
+                        const destName = isTransfer ? (idx.accountMap[t.transferAccountId]?.name || 'Desconocida') : '';
+                        const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
+                        const badge = isTransfer
+                            ? `<span class="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⇄ ${escapeHtml(accName)} → ${escapeHtml(destName)}</span>`
+                            : (cat ? `<span class="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(cat.name)}</span>` : (t.amount > 0 ? `<span class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px]">Ingreso a asignar</span>` : `<span class="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[10px]">Sin categoría</span>`));
+                        const authorTag = t.author ? `<span class="text-[10px] text-gray-400">· ${escapeHtml(t.author)}</span>` : '';
                         html += `<tr class="hover:bg-gray-50">
                             <td class="p-4 text-center"><input type="checkbox" ${t.cleared ? 'checked' : ''} onchange="app.toggleTx('${t.id}', this.checked)" class="text-emerald-600"></td>
-                            <td class="p-4 text-gray-500">${formatDate(t.date)}</td>
+                            <td class="p-4 text-gray-500 whitespace-nowrap">${formatDate(t.date)}</td>
                             <td class="p-4 font-medium">
-                                ${t.payee}
-                                <div class="text-[10px] text-gray-400 md:hidden mt-0.5" title="Cuenta origen"><i class="fa-solid fa-wallet text-gray-300 mr-1"></i>${accName}</div>
+                                <div>${escapeHtml(t.payee)} ${authorTag}</div>
+                                <div class="mt-0.5 flex flex-wrap gap-1.5 items-center">
+                                    ${badge}
+                                    <span class="text-[10px] text-gray-400 md:hidden" title="Cuenta origen"><i class="fa-solid fa-wallet text-gray-300 mr-1"></i>${escapeHtml(accName)}</span>
+                                </div>
                             </td>
-                            <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${accName}</span></td>
-                            <td class="p-4 text-right ${t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900'}">${formatCurrency(t.amount)}</td>
+                            <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${isTransfer ? 'Interna' : escapeHtml(accName)}</span></td>
+                            <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrency(Math.abs(t.amount)) : formatCurrency(t.amount)}</td>
                             <td class="p-4 text-center"><button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600"><i class="fa-solid fa-trash-can"></i></button></td>
                         </tr>`; 
                     });
                 }
                 document.getElementById('main-content').innerHTML = html + `</tbody></table></div></div>`;
             },
+            setTxFormMode: (mode) => {
+                const isTrf = mode === 'transfer';
+                document.getElementById('tx-type').value = mode;
+                document.getElementById('tx-cat-wrap').classList.toggle('hidden', isTrf);
+                document.getElementById('tx-dest-wrap').classList.toggle('hidden', !isTrf);
+                document.getElementById('tx-acc-label').innerText = isTrf ? 'Cuenta origen' : 'Cuenta';
+                const btnStd = document.getElementById('tx-mode-std');
+                const btnTrf = document.getElementById('tx-mode-trf');
+                if (isTrf) {
+                    btnTrf.className = 'px-3 py-1 rounded-md bg-white text-sky-700 shadow-sm';
+                    btnStd.className = 'px-3 py-1 rounded-md text-gray-600 hover:text-gray-800';
+                } else {
+                    btnStd.className = 'px-3 py-1 rounded-md bg-white text-emerald-700 shadow-sm';
+                    btnTrf.className = 'px-3 py-1 rounded-md text-gray-600 hover:text-gray-800';
+                }
+            },
+            onPayeeInput: (val) => {
+                if (document.getElementById('tx-type')?.value === 'transfer') return;
+                const suggested = engine.suggestCategory(val);
+                const hint = document.getElementById('tx-rule-hint');
+                if (suggested) {
+                    const sel = document.getElementById('tx-cat');
+                    if (sel) sel.value = suggested;
+                    if (hint) hint.classList.remove('hidden');
+                } else if (hint) {
+                    hint.classList.add('hidden');
+                }
+            },
             addTx: () => {
-                const date = document.getElementById('tx-date').value, payee = document.getElementById('tx-payee').value, amount = parseFloat(document.getElementById('tx-amount').value), acc = document.getElementById('tx-acc').value;
-                if(!date || !payee || isNaN(amount) || !acc) return ui.showToast("Rellena todos los campos (se requiere cuenta)", "error");
-                store.data.transactions.push({ id: generateId(), date, payee, categoryId: document.getElementById('tx-cat').value || null, accountId: acc, amount, cleared: false });
+                const txType = document.getElementById('tx-type')?.value || 'standard';
+                const date = document.getElementById('tx-date').value;
+                const payee = document.getElementById('tx-payee').value.trim();
+                const rawAmount = roundMoney(parseFloat(document.getElementById('tx-amount').value));
+                const acc = document.getElementById('tx-acc').value;
+                if (!date || !payee || isNaN(rawAmount) || rawAmount === 0 || !acc) {
+                    return ui.showToast("Rellena todos los campos (se requiere cuenta e importe ≠ 0)", "error");
+                }
+
+                const author = getFamilyAuthor() || undefined;
+                if (txType === 'transfer') {
+                    const destAcc = document.getElementById('tx-dest-acc')?.value;
+                    if (!destAcc || destAcc === acc) return ui.showToast("Elige una cuenta destino distinta a la origen", "error");
+                    store.data.transactions.push({
+                        id: generateId(), date, payee, type: 'transfer',
+                        categoryId: null, accountId: acc, transferAccountId: destAcc,
+                        amount: Math.abs(rawAmount), cleared: false, author
+                    });
+                } else {
+                    const categoryId = document.getElementById('tx-cat').value || null;
+                    store.data.transactions.push({
+                        id: generateId(), date, payee, type: 'standard',
+                        categoryId, accountId: acc, amount: rawAmount,
+                        hash: engine.computeTxHash(date, rawAmount, payee, acc),
+                        cleared: false, author
+                    });
+                }
                 
                 const txMonth = date.substring(0, 7);
                 if (store.data.settings.currentMonth !== txMonth) {
                     store.data.settings.currentMonth = txMonth;
                     ui.showToast(`Añadida. Vista cambiada a ${txMonth}`, "success");
                 } else {
-                    ui.showToast("Añadida", "success");
+                    ui.showToast(txType === 'transfer' ? "Transferencia interna registrada" : "Añadida", "success");
                 }
                 store.save(); app.render();
             },
             delTx: (id) => { store.data.transactions = store.data.transactions.filter(t => t.id !== id); store.save(); app.render(); },
-            toggleTx: (id, c) => { const t = store.data.transactions.find(x => x.id === id); if(t) { t.cleared = c; if(c) store.data.settings.lastReconciled = new Date().toISOString().split('T')[0]; store.save(); } },
+            toggleTx: (id, c) => { const t = store.data.transactions.find(x => x.id === id); if(t) { t.cleared = c; if(c) store.data.settings.lastReconciled = getTodayLocalISO(); store.save(); } },
             // --- ADMIN ACCOUNTS ---
             renderAdminAccounts: () => {
                 let html = `<div class="max-w-4xl mx-auto space-y-6 pb-20">
@@ -731,13 +1121,13 @@
                 const typeLabels = { checking: 'Corriente', saving: 'Ahorro', cash: 'Efectivo', credit: 'Tarjeta de Crédito' };
                 
                 store.data.accounts.forEach(a => {
-                    const b = store.data.transactions.filter(t => t.accountId === a.id).reduce((s, t) => s + t.amount, 0); 
+                    const b = engine.getAccountBalance(a.id); 
                     if (a.type === 'credit') { debt += b; } else { liq += b; }
                     const typeLabel = typeLabels[a.type] || 'Otra';
-                    html += `<div class="p-5 flex justify-between items-center group"><div><div class="font-medium">${a.name}</div><div class="text-xs text-gray-500 capitalize">${typeLabel}</div></div><div class="flex items-center gap-4"><div class="text-xl font-bold ${b < 0 && a.type === 'credit' ? 'text-red-600' : ''}">${formatCurrency(b)}</div><button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
+                    html += `<div class="p-5 flex justify-between items-center group"><div><div class="font-medium">${escapeHtml(a.name)}</div><div class="text-xs text-gray-500">${typeLabel}</div></div><div class="flex items-center gap-4"><div class="text-xl font-bold ${b < 0 && a.type === 'credit' ? 'text-red-600' : ''}">${formatCurrency(b)}</div><button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
                 });
                 
-                const patrimonioNeto = liq + debt;
+                const patrimonioNeto = roundMoney(liq + debt);
                 
                 document.getElementById('main-content').innerHTML = html + `
                     <div class="p-5 bg-gray-50 border-t border-gray-200 flex flex-col md:flex-row justify-between items-center gap-4 font-bold">
@@ -753,23 +1143,224 @@
             },
             // --- ADMIN DATA ---
             renderAdminData: () => {
+                const accOpts = store.data.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+                const hasPrev = store.hasPrevBackup();
+                const prevTs = hasPrev ? parseInt(localStorage.getItem('zenbudget_backup_prev_ts') || '0', 10) : 0;
+                const prevLabel = prevTs ? new Date(prevTs).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '';
+                const reviews = [...(store.data.reviews || [])].sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 8);
+                const reviewRows = reviews.length === 0
+                    ? `<div class="text-sm text-gray-400 italic py-2">Aún no hay revisiones registradas. Usa "Iniciar Revisión" en la barra superior.</div>`
+                    : reviews.map(r => `
+                        <div class="flex flex-wrap justify-between items-center gap-2 border-b border-gray-100 py-2.5 last:border-0 text-sm">
+                            <div>
+                                <div class="font-medium text-gray-800">${formatDate(r.date)} <span class="text-xs text-gray-400 font-normal">(${formatDate(r.rangeFrom)} → ${formatDate(r.rangeTo)})</span></div>
+                                <div class="text-xs text-gray-500">${r.author ? `${escapeHtml(r.author)} · ` : ''}${r.txCount || 0} mvtos${r.note ? ` · "${escapeHtml(r.note)}"` : ''}</div>
+                            </div>
+                            <div class="text-right text-xs">
+                                <span class="text-emerald-600 font-semibold">+${formatCurrency(r.inflows || 0)}</span> /
+                                <span class="text-red-500 font-semibold">${formatCurrency(r.outflows || 0)}</span>
+                            </div>
+                        </div>`).join('');
+
                 document.getElementById('main-content').innerHTML = `
-                    <div class="max-w-4xl mx-auto space-y-6 pb-20"><div class="grid grid-cols-1 md:grid-cols-2 gap-6"><div class="bg-white rounded-xl shadow-sm border p-6"><h3 class="text-lg font-bold mb-2">Base de Datos</h3><p class="text-sm text-gray-500 mb-6">Backup de JSON desencriptado.</p><button onclick="store.exportJSON()" class="w-full bg-emerald-600 text-white py-2.5 rounded-lg mb-4">Exportar JSON (Plano)</button><input type="file" id="json-in" class="hidden" accept=".json" onchange="const r=new FileReader(); r.onload=e=>store.importJSON(e.target.result); r.readAsText(event.target.files[0])"><button onclick="document.getElementById('json-in').click()" class="w-full border py-2.5 rounded-lg">Importar JSON</button></div><div class="bg-white rounded-xl shadow-sm border p-6"><h3 class="text-lg font-bold mb-2">Extracto CSV</h3><textarea id="csv-area" rows="6" class="w-full border rounded-lg p-3 text-sm mb-4 font-mono" placeholder="YYYY-MM-DD&#9;Concepto&#9;-45.50"></textarea><button onclick="app.importCSV()" class="w-full bg-gray-800 text-white py-2.5 rounded-lg">Procesar CSV</button></div></div></div>`;
+                    <div class="max-w-5xl mx-auto space-y-6 pb-20">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="bg-white rounded-xl shadow-sm border p-6 space-y-3">
+                                <h3 class="text-lg font-bold">Base de Datos</h3>
+                                <p class="text-sm text-gray-500">Backup JSON desencriptado y recuperación rápida antes de importaciones.</p>
+                                <button onclick="store.exportJSON()" class="w-full bg-emerald-600 hover:bg-emerald-700 text-white py-2.5 rounded-lg text-sm font-medium">Exportar JSON (Plano)</button>
+                                <input type="file" id="json-in" class="hidden" accept=".json" onchange="const f=event.target.files[0]; if(!f) return; const r=new FileReader(); r.onload=e=>store.importJSON(e.target.result); r.readAsText(f);">
+                                <button onclick="document.getElementById('json-in').click()" class="w-full border hover:bg-gray-50 py-2.5 rounded-lg text-sm font-medium">Importar JSON</button>
+                                ${hasPrev ? `<button onclick="store.restorePrevBackup()" class="w-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Restaurar copia previa (${escapeHtml(prevLabel)})</button>` : ''}
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-6">
+                                <h3 class="text-lg font-bold mb-1">Importar Extracto CSV</h3>
+                                <p class="text-xs text-gray-500 mb-3">Detecta duplicados y aplica tus reglas de auto-categorización antes de guardar.</p>
+                                <label class="block text-xs text-gray-500 mb-1">Cuenta destino</label>
+                                <select id="csv-acc" class="w-full border rounded-lg p-2 text-sm mb-3">${accOpts || '<option value="">Crea una cuenta primero</option>'}</select>
+                                <input type="file" id="csv-file" class="hidden" accept=".csv,.txt,.tsv" onchange="csvApp.loadFile(event.target.files[0])">
+                                <div class="flex gap-2 mb-2">
+                                    <button onclick="document.getElementById('csv-file').click()" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium"><i class="fa-solid fa-file-csv mr-1"></i>Cargar archivo .csv</button>
+                                    <span class="text-[11px] text-gray-400 self-center">o pega el texto abajo</span>
+                                </div>
+                                <textarea id="csv-area" rows="4" class="w-full border rounded-lg p-3 text-xs mb-3 font-mono" placeholder="Fecha;Concepto;Importe (o Cargo;Abono)&#10;2026-12-20;MERCADONA;-45,50"></textarea>
+                                <button onclick="app.importCSV()" class="w-full bg-gray-800 hover:bg-gray-900 text-white py-2.5 rounded-lg text-sm font-medium"><i class="fa-solid fa-magnifying-glass mr-1"></i>Previsualizar y deduplicar</button>
+                            </div>
+                        </div>
+                        <div class="bg-white rounded-xl shadow-sm border p-6">
+                            <div class="flex justify-between items-center mb-3">
+                                <h3 class="text-base font-bold text-gray-800"><i class="fa-solid fa-clock-rotate-left text-indigo-500 mr-2"></i>Historial de Revisiones</h3>
+                                <button onclick="reviewApp.openWizard()" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold">+ Nueva revisión</button>
+                            </div>
+                            ${reviewRows}
+                        </div>
+                    </div>`;
             },
-            importCSV: () => {
-                const text = document.getElementById('csv-area').value; if(!text.trim()) return;
-                if (store.data.accounts.length === 0) return ui.showToast("Crea al menos una cuenta primero", "error");
-                let c = 0, defaultAcc = store.data.accounts[0].id;
-                text.trim().split('\n').forEach(line => {
-                    let p = line.split('\t'); if(p.length < 3) p = line.split(';'); if(p.length < 3) p = line.split(',');
-                    if (p.length >= 3) {
-                        let d = p[0].trim(), a = parseFloat(p[2].trim().replace(/\./g, '').replace(',', '.'));
-                        if(d.includes('/')) { let x = d.split('/'); d = `${x[2]}-${x[1].padStart(2,'0')}-${x[0].padStart(2,'0')}`; }
-                        if(isNaN(a)) a = parseFloat(p[2].trim().replace(',', '.'));
-                        if (!isNaN(a) && d.match(/^\d{4}-\d{2}-\d{2}$/)) { store.data.transactions.push({ id: generateId(), date: d, payee: p[1].trim(), categoryId: null, accountId: defaultAcc, amount: a, cleared: false }); c++; }
+            importCSV: () => csvApp.previewFromTextarea()
+        };
+
+        // --- SUBMODULE: SMART CSV IMPORTER (DEDUP + AUTO-CATEGORIZATION) ---
+        const csvApp = {
+            _pending: [],
+            _targetAcc: '',
+            loadFile: (file) => {
+                if (!file) return;
+                const r = new FileReader();
+                r.onload = (e) => {
+                    const area = document.getElementById('csv-area');
+                    if (area) area.value = e.target.result || '';
+                    csvApp.previewFromTextarea();
+                };
+                r.readAsText(file, 'utf-8');
+            },
+            splitLine: (line, delim) => {
+                const out = [];
+                let cur = '', inQuotes = false;
+                for (let i = 0; i < line.length; i++) {
+                    const ch = line[i];
+                    if (ch === '"') {
+                        if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+                        else inQuotes = !inQuotes;
+                    } else if (ch === delim && !inQuotes) {
+                        out.push(cur.trim()); cur = '';
+                    } else {
+                        cur += ch;
                     }
+                }
+                out.push(cur.trim());
+                return out;
+            },
+            parseAmount: (raw) => {
+                let s = String(raw || '').trim().replace(/[^\d.,-]/g, '');
+                if (!s) return NaN;
+                const hasComma = s.includes(','), hasDot = s.includes('.');
+                if (hasComma && hasDot) {
+                    if (s.lastIndexOf(',') > s.lastIndexOf('.')) s = s.replace(/\./g, '').replace(',', '.');
+                    else s = s.replace(/,/g, '');
+                } else if (hasComma) {
+                    s = s.replace(',', '.');
+                }
+                return roundMoney(parseFloat(s));
+            },
+            parseDate: (raw) => {
+                let d = String(raw || '').trim().replace(/^["']|["']$/g, '');
+                if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
+                const m = d.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})$/);
+                if (m) {
+                    const yr = m[3].length === 2 ? `20${m[3]}` : m[3];
+                    return `${yr}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+                }
+                return '';
+            },
+            parseCSV: (text, targetAcc) => {
+                const lines = String(text || '').trim().split(/\r?\n/).filter(l => l.trim());
+                if (lines.length === 0) return [];
+                const sample = lines[0];
+                const delim = sample.includes('\t') ? '\t' : (sample.includes(';') ? ';' : ',');
+                const existing = engine.getIndex().existingHashes;
+                const seenInBatch = new Set();
+                const rows = [];
+
+                lines.forEach((line, idx) => {
+                    const cols = csvApp.splitLine(line, delim);
+                    if (cols.length < 3) return;
+                    const date = csvApp.parseDate(cols[0]);
+                    if (!date) return; // salta cabeceras u otras líneas no numéricas
+                    const payee = cols[1].trim();
+                    if (!payee) return;
+                    let amount = csvApp.parseAmount(cols[2]);
+                    // Soporte opcional para 4 columnas tipo Fecha;Concepto;Cargo;Abono
+                    if ((isNaN(amount) || amount === 0) && cols.length >= 4) {
+                        const debit = csvApp.parseAmount(cols[2]);
+                        const credit = csvApp.parseAmount(cols[3]);
+                        if (!isNaN(credit) && credit !== 0) amount = Math.abs(credit);
+                        else if (!isNaN(debit) && debit !== 0) amount = -Math.abs(debit);
+                    }
+                    if (isNaN(amount) || amount === 0) return;
+                    const hash = engine.computeTxHash(date, amount, payee, targetAcc);
+                    const isDup = existing.has(hash) || seenInBatch.has(hash);
+                    seenInBatch.add(hash);
+                    const suggestedCat = engine.suggestCategory(payee);
+                    rows.push({
+                        idx, date, payee, amount, hash,
+                        isDup,
+                        selected: !isDup,
+                        categoryId: suggestedCat || '',
+                        autoMatched: !!suggestedCat
+                    });
                 });
-                if(c > 0) { store.save(); app.render(); ui.showToast(`${c} importadas`, "success"); }
+                return rows;
+            },
+            previewFromTextarea: () => {
+                const text = document.getElementById('csv-area')?.value || '';
+                if (!text.trim()) return ui.showToast("Pega texto o carga un archivo CSV primero", "error");
+                if (store.data.accounts.length === 0) return ui.showToast("Crea al menos una cuenta primero", "error");
+                const targetAcc = document.getElementById('csv-acc')?.value || store.data.accounts[0].id;
+                const rows = csvApp.parseCSV(text, targetAcc);
+                if (rows.length === 0) return ui.showToast("No se encontraron filas válidas (Fecha, Concepto, Importe)", "error");
+
+                csvApp._pending = rows;
+                csvApp._targetAcc = targetAcc;
+                const dupCount = rows.filter(r => r.isDup).length;
+                const autoCount = rows.filter(r => r.autoMatched && !r.isDup).length;
+                const newCount = rows.length - dupCount;
+                const accName = store.data.accounts.find(a => a.id === targetAcc)?.name || '';
+
+                const buildCatOpts = (selected) => `<option value="">Sin categoría</option>` +
+                    store.data.categories.map(c => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+
+                const trs = rows.map((r, i) => `
+                    <tr class="${r.isDup ? 'bg-amber-50/60 text-gray-500' : 'hover:bg-gray-50'}">
+                        <td class="p-2 text-center"><input type="checkbox" id="csv-chk-${i}" ${r.selected ? 'checked' : ''} onchange="csvApp._pending[${i}].selected = this.checked"></td>
+                        <td class="p-2 whitespace-nowrap text-xs">${formatDate(r.date)}</td>
+                        <td class="p-2 text-xs">
+                            <div class="font-medium text-gray-800">${escapeHtml(r.payee)}</div>
+                            ${r.isDup ? `<span class="text-[10px] text-amber-700 font-semibold">⚠ Posible duplicado</span>` : (r.autoMatched ? `<span class="text-[10px] text-emerald-700">✦ Auto-categorizada</span>` : '')}
+                        </td>
+                        <td class="p-2"><select class="border rounded px-1.5 py-1 text-xs w-full" onchange="csvApp._pending[${i}].categoryId = this.value">${buildCatOpts(r.categoryId)}</select></td>
+                        <td class="p-2 text-right whitespace-nowrap text-xs font-semibold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-800'}">${formatCurrency(r.amount)}</td>
+                    </tr>`).join('');
+
+                const body = `
+                    <div class="space-y-3">
+                        <div class="flex flex-wrap gap-2 text-xs">
+                            <span class="bg-gray-100 text-gray-700 px-2.5 py-1 rounded-full">Cuenta: <strong>${escapeHtml(accName)}</strong></span>
+                            <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full"><strong>${newCount}</strong> nuevas</span>
+                            <span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full"><strong>${dupCount}</strong> duplicadas (desmarcadas)</span>
+                            ${autoCount > 0 ? `<span class="bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-full"><strong>${autoCount}</strong> auto-categorizadas</span>` : ''}
+                        </div>
+                        <div class="border rounded-lg overflow-x-auto max-h-[55vh]">
+                            <table class="w-full text-left">
+                                <thead class="bg-gray-50 border-b text-[11px] uppercase text-gray-500 sticky top-0">
+                                    <tr><th class="p-2 w-8"></th><th class="p-2">Fecha</th><th class="p-2">Concepto</th><th class="p-2 w-44">Categoría</th><th class="p-2 text-right">Importe</th></tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">${trs}</tbody>
+                            </table>
+                        </div>
+                    </div>`;
+                const footer = `
+                    <button onclick="ui.closeModal()" class="px-4 py-2 bg-white border rounded-lg text-sm">Cancelar</button>
+                    <button onclick="csvApp.commitImport()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Confirmar importación</button>`;
+                ui.showModal('Previsualización de CSV', body, footer, 'max-w-3xl');
+            },
+            commitImport: async () => {
+                const chosen = csvApp._pending.filter(r => r.selected);
+                if (chosen.length === 0) return ui.showToast("No hay filas seleccionadas", "error");
+                await store.backupBeforeMassOp();
+                const author = getFamilyAuthor() || undefined;
+                chosen.forEach(r => {
+                    store.data.transactions.push({
+                        id: generateId(), date: r.date, payee: r.payee,
+                        type: 'standard', categoryId: r.categoryId || null,
+                        accountId: csvApp._targetAcc, amount: r.amount,
+                        hash: r.hash, cleared: false, author
+                    });
+                });
+                csvApp._pending = [];
+                ui.closeModal();
+                store.save();
+                app.render();
+                ui.showToast(`${chosen.length} transacciones importadas (copia previa guardada)`, "success");
             }
         };
 
@@ -799,7 +1390,7 @@
                         <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
                             <div class="bg-gray-50 px-5 py-3 border-b border-gray-200 flex justify-between items-center">
                                 <div class="flex items-center gap-3">
-                                    <h3 class="font-bold text-gray-800 uppercase text-sm tracking-wide">${g.name}</h3>
+                                    <h3 class="font-bold text-gray-800 uppercase text-sm tracking-wide">${escapeHtml(g.name)}</h3>
                                     <button onclick="settingsApp.openGroupModal('${g.id}')" class="text-gray-400 hover:text-emerald-600" title="Editar Grupo"><i class="fa-solid fa-pen-to-square text-xs"></i></button>
                                     <button onclick="settingsApp.deleteGroup('${g.id}')" class="text-gray-400 hover:text-red-600" title="Eliminar Grupo"><i class="fa-solid fa-trash text-xs"></i></button>
                                 </div>
@@ -820,7 +1411,7 @@
                         html += `
                             <div class="p-4 flex justify-between items-center hover:bg-gray-50 group transition-colors">
                                 <div>
-                                    <div class="font-medium text-gray-900">${c.name}</div>
+                                    <div class="font-medium text-gray-900">${escapeHtml(c.name)}</div>
                                     <div class="flex gap-2 items-center mt-1">
                                         <span class="text-[10px] px-2 py-0.5 rounded-full uppercase font-bold tracking-wider ${badgeColor}">${typeName}</span>
                                         <span class="text-xs text-gray-500">Meta total: ${formatCurrency(c.target)}</span>
@@ -836,7 +1427,69 @@
                     });
                     html += `</div></div>`;
                 });
+                // --- ALIAS FAMILIAR LOCAL ---
+                const currentAuthor = getFamilyAuthor();
+                html += `
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5 mt-8">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                                <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wide"><i class="fa-solid fa-user-group text-emerald-600 mr-2"></i>Miembro Familiar (este dispositivo)</h3>
+                                <p class="text-xs text-gray-500 mt-0.5">Opcional. Identifica quién añade movimientos o cierra cada revisión.</p>
+                            </div>
+                            <div class="flex gap-2">
+                                <input type="text" id="family-author-input" value="${escapeHtml(currentAuthor)}" placeholder="Ej. Ana, Carlos..." class="border border-gray-300 rounded-lg px-3 py-1.5 text-sm w-40">
+                                <button onclick="settingsApp.saveAuthor()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium">Guardar</button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+
+                // --- REGLAS DE AUTO-CATEGORIZACIÓN ---
+                const rules = store.data.payeeRules || [];
+                const catOpts = store.data.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+                const idx = engine.getIndex();
+                const rulesList = rules.length === 0
+                    ? `<div class="text-xs text-gray-400 italic py-2">Sin reglas todavía. Añade una (ej. "MERCADONA" → Supermercado) para auto-categorizar CSV y movimientos manuales.</div>`
+                    : rules.map(r => `
+                        <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <span class="font-mono text-xs bg-gray-100 px-2 py-0.5 rounded">${escapeHtml(r.pattern)}</span>
+                                <i class="fa-solid fa-arrow-right text-[10px] text-gray-400"></i>
+                                <span class="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded text-xs font-medium">${escapeHtml(idx.categoryMap[r.categoryId]?.name || 'Categoría eliminada')}</span>
+                            </div>
+                            <button onclick="settingsApp.deleteRule('${r.id}')" class="text-red-300 hover:text-red-600 text-xs"><i class="fa-solid fa-trash-can"></i></button>
+                        </div>`).join('');
+
+                html += `
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+                        <h3 class="font-bold text-gray-800 text-sm uppercase tracking-wide mb-1"><i class="fa-solid fa-wand-magic-sparkles text-indigo-500 mr-2"></i>Reglas de Auto-categorización</h3>
+                        <p class="text-xs text-gray-500 mb-4">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente.</p>
+                        <div class="flex flex-col sm:flex-row gap-2 mb-4">
+                            <input type="text" id="rule-pattern" placeholder="Texto en concepto (ej. REPSOL, MERCADONA)" class="border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1">
+                            <select id="rule-cat" class="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:w-52">${catOpts || '<option value="">Sin categorías</option>'}</select>
+                            <button onclick="settingsApp.addRule()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium shrink-0">Añadir regla</button>
+                        </div>
+                        <div class="divide-y divide-gray-50">${rulesList}</div>
+                    </div>
+                `;
                 document.getElementById('main-content').innerHTML = html + `</div>`;
+            },
+            saveAuthor: () => {
+                const val = document.getElementById('family-author-input')?.value || '';
+                setFamilyAuthor(val);
+                ui.showToast(val.trim() ? `Alias guardado: ${val.trim()}` : 'Alias eliminado', 'success');
+            },
+            addRule: () => {
+                const pattern = (document.getElementById('rule-pattern')?.value || '').trim();
+                const categoryId = document.getElementById('rule-cat')?.value || '';
+                if (!pattern || !categoryId) return ui.showToast('Indica un texto y una categoría', 'error');
+                if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+                store.data.payeeRules.push({ id: generateId(), pattern, categoryId });
+                store.save(); app.render(); ui.showToast('Regla añadida', 'success');
+            },
+            deleteRule: (id) => {
+                store.data.payeeRules = (store.data.payeeRules || []).filter(r => r.id !== id);
+                store.save(); app.render();
             },
             
             // GROUP MODAL
@@ -846,7 +1499,7 @@
                 
                 const body = `
                     <label class="block text-sm font-medium text-gray-700 mb-1">Nombre del Grupo</label>
-                    <input type="text" id="grp-name" value="${g.name}" placeholder="Ej. Transporte, Ocio..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border focus:ring-emerald-500 focus:border-emerald-500">
+                    <input type="text" id="grp-name" value="${escapeHtml(g.name)}" placeholder="Ej. Transporte, Ocio..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border focus:ring-emerald-500 focus:border-emerald-500">
                     <input type="hidden" id="grp-id" value="${groupId || ''}">
                 `;
                 const footer = `
@@ -883,14 +1536,14 @@
                 
                 let groupOpts = '';
                 store.data.categoryGroups.forEach(g => {
-                    groupOpts += `<option value="${g.id}" ${c.groupId === g.id ? 'selected' : ''}>${g.name}</option>`;
+                    groupOpts += `<option value="${g.id}" ${c.groupId === g.id ? 'selected' : ''}>${escapeHtml(g.name)}</option>`;
                 });
 
                 const body = `
                     <div class="space-y-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Nombre</label>
-                            <input type="text" id="cat-name" value="${c.name}" placeholder="Ej. Seguro Coche, Vacaciones..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border">
+                            <input type="text" id="cat-name" value="${escapeHtml(c.name)}" placeholder="Ej. Seguro Coche, Vacaciones..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border">
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Grupo</label>
@@ -982,7 +1635,7 @@
                     <div class="space-y-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Nombre de la Cuenta</label>
-                            <input type="text" id="acc-name" value="${a.name}" placeholder="Ej. BBVA Nómina, Visa, Efectivo en Casa..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border">
+                            <input type="text" id="acc-name" value="${escapeHtml(a.name)}" placeholder="Ej. BBVA Nómina, Visa, Efectivo en Casa..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border">
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Tipo de Cuenta</label>
@@ -1019,6 +1672,324 @@
             }
         };
 
+        // --- SUBMODULE: FLEXIBLE REVIEW WIZARD (REVISIÓN NO FIJA, PREFERENTEMENTE SEMANAL) ---
+        const reviewApp = {
+            _step: 1,
+            _uncatAssignments: {},
+            _saveRuleFlags: {},
+            openWizard: (step = 1) => {
+                reviewApp._step = step;
+                if (step === 1) {
+                    reviewApp._uncatAssignments = {};
+                    reviewApp._saveRuleFlags = {};
+                    store.data.transactions.forEach(t => {
+                        if (t.type !== 'transfer' && !t.categoryId) {
+                            const sug = engine.suggestCategory(t.payee);
+                            if (sug) reviewApp._uncatAssignments[t.id] = sug;
+                        }
+                    });
+                }
+                reviewApp.renderStep();
+            },
+            renderStep: () => {
+                const step = reviewApp._step;
+                const today = getTodayLocalISO();
+                const lastRec = store.data.settings.lastReconciled || today;
+                const days = engine.getDaysSinceReconciliation();
+                const uncatTxs = store.data.transactions.filter(t => t.type !== 'transfer' && !t.categoryId).sort((a, b) => b.date.localeCompare(a.date));
+                const periodTxs = store.data.transactions.filter(t => t.type !== 'transfer' && t.date >= lastRec && t.date <= today);
+                const inflows = roundMoney(periodTxs.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0));
+                const outflows = roundMoney(periodTxs.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0));
+                const net = roundMoney(inflows + outflows);
+                const effDays = Math.max(1, typeof days === 'number' ? days : 1);
+                const dailyOut = roundMoney(Math.abs(outflows) / effDays);
+                const weeklyOut = roundMoney(dailyOut * 7);
+
+                const stepBar = [1, 2, 3, 4].map(n => {
+                    const labels = ['1. Período', '2. Categorizar', '3. Saldos', '4. Resumen'];
+                    const cls = n === step ? 'bg-indigo-600 text-white' : (n < step ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500');
+                    return `<button onclick="reviewApp.openWizard(${n})" class="px-2.5 py-1 rounded-full text-xs font-semibold ${cls}">${labels[n - 1]}</button>`;
+                }).join('');
+
+                let body = `<div class="space-y-4"><div class="flex flex-wrap gap-1.5 border-b pb-3">${stepBar}</div>`;
+                let footer = '';
+
+                if (step === 1) {
+                    body += `
+                        <div class="bg-indigo-50 border border-indigo-100 rounded-xl p-4 space-y-1">
+                            <div class="text-xs uppercase font-bold text-indigo-700">Revisión flexible</div>
+                            <div class="text-lg font-bold text-gray-900">${typeof days === 'number' ? `${days} días` : 'Primera revisión'} desde la última conciliación (${formatDate(lastRec)})</div>
+                            <p class="text-xs text-gray-600">No necesitas una cadencia rígida: todas las métricas se normalizan automáticamente al período real transcurrido.</p>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 text-center">
+                            <div class="border rounded-xl p-3">
+                                <div class="text-2xl font-bold text-gray-900">${periodTxs.length}</div>
+                                <div class="text-xs text-gray-500">Movimientos en el período</div>
+                            </div>
+                            <div class="border rounded-xl p-3">
+                                <div class="text-2xl font-bold ${uncatTxs.length > 0 ? 'text-amber-600' : 'text-emerald-600'}">${uncatTxs.length}</div>
+                                <div class="text-xs text-gray-500">Sin categoría</div>
+                            </div>
+                        </div>
+                        <div class="flex flex-wrap gap-2">
+                            <button onclick="ui.closeModal(); app.setTab('data');" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 py-2 rounded-lg text-xs font-semibold"><i class="fa-solid fa-file-csv mr-1"></i>Ir a importar CSV</button>
+                            <button onclick="ui.closeModal(); app.setTab('transactions');" class="flex-1 bg-gray-100 hover:bg-gray-200 text-gray-800 py-2 rounded-lg text-xs font-semibold"><i class="fa-solid fa-plus mr-1"></i>Añadir movimiento</button>
+                        </div>`;
+                    footer = `<button onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cerrar</button>
+                        <button onclick="reviewApp.openWizard(2)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Siguiente: Categorizar →</button>`;
+                } else if (step === 2) {
+                    if (uncatTxs.length === 0) {
+                        body += `<div class="text-center py-8 text-emerald-700 bg-emerald-50 rounded-xl"><i class="fa-solid fa-circle-check text-3xl mb-2"></i><div class="font-semibold">¡Todo está categorizado!</div><div class="text-xs text-emerald-600 mt-1">Puedes continuar al paso de conciliación de saldos.</div></div>`;
+                    } else {
+                        const catOpts = (sel) => `<option value="">-- Dejar sin asignar --</option>` +
+                            store.data.categories.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                        body += `<p class="text-xs text-gray-500">Asigna categoría a los movimientos pendientes. Marca "Regla" para recordarlo en futuras importaciones.</p><div class="space-y-2 max-h-[45vh] overflow-y-auto pr-1">`;
+                        uncatTxs.forEach(t => {
+                            const sel = reviewApp._uncatAssignments[t.id] || '';
+                            body += `<div class="border rounded-lg p-3 flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
+                                <div class="min-w-0">
+                                    <div class="font-medium text-sm text-gray-800 truncate">${escapeHtml(t.payee)}</div>
+                                    <div class="text-[11px] text-gray-400">${formatDate(t.date)} · <strong class="${t.amount > 0 ? 'text-emerald-600' : 'text-gray-700'}">${formatCurrency(t.amount)}</strong></div>
+                                </div>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <select class="border rounded px-2 py-1 text-xs w-40" onchange="reviewApp._uncatAssignments['${t.id}'] = this.value">${catOpts(sel)}</select>
+                                    <label class="text-[11px] text-gray-600 flex items-center gap-1 whitespace-nowrap" title="Guardar regla automática"><input type="checkbox" ${reviewApp._saveRuleFlags[t.id] ? 'checked' : ''} onchange="reviewApp._saveRuleFlags['${t.id}'] = this.checked">Regla</label>
+                                </div>
+                            </div>`;
+                        });
+                        body += `</div>`;
+                    }
+                    footer = `<button onclick="reviewApp.openWizard(1)" class="px-4 py-2 border rounded-lg text-sm">← Atrás</button>
+                        <button onclick="reviewApp.applyCategoriesAndNext()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Guardar y seguir →</button>`;
+                } else if (step === 3) {
+                    const uncleared = store.data.transactions.filter(t => !t.cleared).length;
+                    body += `<p class="text-xs text-gray-500">Compara el saldo registrado en ZeroBudget con el de tu banco. Si hay diferencia, puedes ajustar con un movimiento en Transacciones.</p><div class="space-y-2">`;
+                    store.data.accounts.forEach(a => {
+                        const bal = engine.getAccountBalance(a.id);
+                        body += `<div class="border rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="font-medium text-sm text-gray-800">${escapeHtml(a.name)}</div>
+                                <div class="text-xs text-gray-500">Registrado: <strong>${formatCurrency(bal)}</strong></div>
+                            </div>
+                            <div class="flex items-center gap-2">
+                                <input type="number" step="0.01" placeholder="Saldo banco" oninput="reviewApp.updateDiff('${a.id}', ${bal}, this.value)" class="border rounded-lg px-2 py-1 text-xs w-28 text-right">
+                                <span id="rec-diff-${a.id}" class="text-xs font-semibold w-24 text-right text-gray-400">—</span>
+                            </div>
+                        </div>`;
+                    });
+                    body += `</div><label class="flex items-center gap-2 text-xs text-gray-700 bg-gray-50 p-3 rounded-lg border"><input type="checkbox" id="rev-clear-all" ${uncleared > 0 ? 'checked' : ''}> Marcar los <strong>${uncleared}</strong> movimientos pendientes como conciliados al cerrar la revisión</label>`;
+                    footer = `<button onclick="reviewApp.openWizard(2)" class="px-4 py-2 border rounded-lg text-sm">← Atrás</button>
+                        <button onclick="reviewApp.goToSummary()" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Siguiente: Resumen →</button>`;
+                } else {
+                    body += `
+                        <div class="bg-gray-50 border rounded-xl p-4 space-y-2">
+                            <div class="text-xs text-gray-500 uppercase font-bold">Resumen del período (${formatDate(lastRec)} → ${formatDate(today)} · ${effDays} días)</div>
+                            <div class="grid grid-cols-3 gap-2 text-center pt-1">
+                                <div><div class="text-sm font-bold text-emerald-600">+${formatCurrency(inflows)}</div><div class="text-[10px] text-gray-500">Ingresos</div></div>
+                                <div><div class="text-sm font-bold text-red-500">${formatCurrency(outflows)}</div><div class="text-[10px] text-gray-500">Gastos</div></div>
+                                <div><div class="text-sm font-bold ${net >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(net)}</div><div class="text-[10px] text-gray-500">Neto</div></div>
+                            </div>
+                            <div class="border-t pt-2 mt-2 flex justify-between text-xs text-gray-600">
+                                <span>Ritmo medio de gasto: <strong>${formatCurrency(dailyOut)}/día</strong></span>
+                                <span>Equiv. semanal: <strong>${formatCurrency(weeklyOut)}/sem</strong></span>
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1">Nota opcional de la revisión</label>
+                            <input type="text" id="rev-note" placeholder="Ej. Revisión tras vacaciones, todo cuadrado..." class="w-full border rounded-lg p-2 text-sm">
+                        </div>`;
+                    footer = `<button onclick="reviewApp.openWizard(3)" class="px-4 py-2 border rounded-lg text-sm">← Atrás</button>
+                        <button onclick="reviewApp.completeReview(${periodTxs.length}, ${inflows}, ${outflows}, ${net})" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"><i class="fa-solid fa-check mr-1"></i>Guardar revisión</button>`;
+                }
+
+                body += `</div>`;
+                ui.showModal('Asistente de Revisión Familiar', body, footer, 'max-w-2xl');
+            },
+            updateDiff: (accId, recorded, rawVal) => {
+                const el = document.getElementById(`rec-diff-${accId}`);
+                if (!el) return;
+                if (rawVal === '') { el.innerText = '—'; el.className = 'text-xs font-semibold w-24 text-right text-gray-400'; return; }
+                const diff = roundMoney(parseFloat(rawVal) - recorded);
+                if (isNaN(diff)) return;
+                if (diff === 0) { el.innerText = '✓ Cuadrado'; el.className = 'text-xs font-semibold w-24 text-right text-emerald-600'; }
+                else { el.innerText = (diff > 0 ? '+' : '') + formatCurrency(diff); el.className = 'text-xs font-semibold w-24 text-right text-amber-600'; }
+            },
+            applyCategoriesAndNext: () => {
+                let changed = 0, newRules = 0;
+                if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+                Object.entries(reviewApp._uncatAssignments).forEach(([txId, catId]) => {
+                    if (!catId) return;
+                    const t = store.data.transactions.find(x => x.id === txId);
+                    if (t) {
+                        t.categoryId = catId;
+                        changed++;
+                        if (reviewApp._saveRuleFlags[txId]) {
+                            const pat = t.payee.trim();
+                            const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === engine.normalizePayee(pat));
+                            if (pat && !exists) {
+                                store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: catId });
+                                newRules++;
+                            }
+                        }
+                    }
+                });
+                if (changed > 0 || newRules > 0) {
+                    store.save();
+                    ui.showToast(`${changed} categorizadas${newRules ? `, ${newRules} reglas creadas` : ''}`, 'success');
+                }
+                reviewApp.openWizard(3);
+            },
+            goToSummary: () => {
+                reviewApp._clearAll = !!document.getElementById('rev-clear-all')?.checked;
+                reviewApp.openWizard(4);
+            },
+            completeReview: (txCount, inflows, outflows, net) => {
+                const today = getTodayLocalISO();
+                const rangeFrom = store.data.settings.lastReconciled || today;
+                const note = (document.getElementById('rev-note')?.value || '').trim();
+                if (reviewApp._clearAll) {
+                    store.data.transactions.forEach(t => { t.cleared = true; });
+                }
+                if (!Array.isArray(store.data.reviews)) store.data.reviews = [];
+                store.data.reviews.push({
+                    id: generateId(),
+                    date: today,
+                    rangeFrom,
+                    rangeTo: today,
+                    author: getFamilyAuthor() || '',
+                    txCount, inflows, outflows, net, note
+                });
+                store.data.settings.lastReconciled = today;
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast('Revisión guardada y fecha de conciliación actualizada', 'success');
+            }
+        };
+
+        // --- SUBMODULE: AYUDA (SEPARACIÓN CLARA VISOR VS ADMIN) ---
+        const helpApp = {
+            _section: 'visor',
+            buildHtml: (section, inModal = false) => {
+                const fn = inModal ? 'helpApp.switchModalSection' : 'helpApp.switchTabSection';
+                const tabCls = (id) => section === id
+                    ? 'px-3.5 py-2 rounded-lg text-sm font-semibold bg-emerald-600 text-white shadow-sm'
+                    : 'px-3.5 py-2 rounded-lg text-sm font-medium bg-gray-100 text-gray-700 hover:bg-gray-200';
+
+                let content = '';
+                if (section === 'visor') {
+                    content = `
+                        <div class="space-y-4">
+                            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base mb-1"><i class="fa-solid fa-eye"></i> Modo Visor — Consulta Familiar</div>
+                                <p class="text-sm text-emerald-900/80">Pensado para que cualquier miembro de la familia consulte el estado del presupuesto y los saldos <strong>sin riesgo de modificar datos por error</strong>.</p>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-gauge-high text-indigo-500 mr-1.5"></i>Indicadores superiores</h4>
+                                    <ul class="list-disc pl-5 space-y-1 text-gray-600">
+                                        <li><strong>Última Conciliación:</strong> días desde la última revisión. En verde si es ≤ 7 días; orientativo si pasa de 7.</li>
+                                        <li><strong>Edad del Dinero:</strong> cuántos días de media lleva el dinero guardado antes de gastarse.</li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-pie text-emerald-500 mr-1.5"></i>Anillos de cada categoría</h4>
+                                    <ul class="list-disc pl-5 space-y-1 text-gray-600">
+                                        <li><strong>Verde:</strong> presupuesto todavía disponible en el mes.</li>
+                                        <li><strong>Rojo:</strong> dinero ya gastado (o categoría en descubierto si el disponible es negativo).</li>
+                                        <li>El texto muestra <code>gastado / financiado</code> y el saldo exacto disponible.</li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos</h4>
+                                    <p class="text-gray-600">Pulsa cualquier cuenta (Corriente, Ahorro, Efectivo o Tarjeta) para abrir el detalle de sus movimientos y transferencias internas.</p>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-cloud-arrow-down text-emerald-600 mr-1.5"></i>Actualizar datos</h4>
+                                    <p class="text-gray-600">Pulsa el icono de la nube en la barra superior para descargar la última versión guardada por otro miembro de la familia.</p>
+                                </div>
+                            </div>
+                        </div>`;
+                } else if (section === 'admin') {
+                    content = `
+                        <div class="space-y-4">
+                            <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base mb-1"><i class="fa-solid fa-sliders"></i> Modo Admin — Gestión y Revisión</div>
+                                <p class="text-sm text-indigo-900/80">Aquí se registran movimientos, se importan extractos bancarios, se asigna el presupuesto mensual y se cierran las revisiones familiares.</p>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                    <h4 class="font-bold text-gray-800">1. Presupuesto</h4>
+                                    <p class="text-gray-600">Asigna el dinero disponible a cada categoría. Usa <strong>Auto-asignar</strong> para repartir según metas y pulsa cualquier saldo rojo para <strong>Cubrir Descubierto</strong> desde otra categoría.</p>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                    <h4 class="font-bold text-gray-800">2. Transacciones y Transferencias</h4>
+                                    <p class="text-gray-600">Elige <strong>Movimiento</strong> para ingresos/gastos reales o <strong>⇄ Transferencia interna</strong> para traspasos entre cuentas o pago de tarjeta (no distorsionan ingresos ni gastos).</p>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                    <h4 class="font-bold text-gray-800">3. Cuentas</h4>
+                                    <p class="text-gray-600">Controla la <strong>Liquidez</strong>, la <strong>Deuda</strong> (tarjetas de crédito) y el <strong>Patrimonio Neto</strong> consolidado de la familia.</p>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                    <h4 class="font-bold text-gray-800">4. Ajustes y Reglas</h4>
+                                    <p class="text-gray-600">Crea grupos y categorías (Variable, Fijo, Acumulativo u Objetivo con fecha), define tu <strong>alias familiar</strong> y añade <strong>Reglas de auto-categorización</strong> (ej. <code>MERCADONA → Supermercado</code>).</p>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5 md:col-span-2">
+                                    <h4 class="font-bold text-gray-800">5. Base de Datos y CSV Inteligente</h4>
+                                    <p class="text-gray-600">Sube o pega un extracto CSV y usa <strong>Previsualizar y deduplicar</strong>: la app detecta duplicados automáticamente, aplica tus reglas y guarda una <strong>copia previa local</strong> antes de importar para que puedas revertir en un clic.</p>
+                                </div>
+                            </div>
+                        </div>`;
+                } else {
+                    content = `
+                        <div class="space-y-4 text-sm">
+                            <div class="bg-amber-50 border border-amber-200 rounded-xl p-4">
+                                <div class="font-bold text-amber-900 mb-1"><i class="fa-solid fa-calendar-check mr-1.5"></i>Cadencia recomendada: semanal, pero flexible</div>
+                                <p class="text-amber-900/80">Puedes revisar cada 4, 7 o 15 días sin romper nada. El asistente calcula los ritmos diarios y semanales equivalentes sobre las fechas reales de cada movimiento.</p>
+                            </div>
+                            <div class="bg-white border rounded-xl p-4 space-y-2">
+                                <h4 class="font-bold text-gray-800">Checklist rápido de revisión (5–10 min)</h4>
+                                <ol class="list-decimal pl-5 space-y-1.5 text-gray-600">
+                                    <li>En <strong>Base de Datos</strong>, importa el CSV de cada cuenta (los duplicados quedan desmarcados).</li>
+                                    <li>Pulsa <strong>Iniciar Revisión</strong> en la barra superior de Admin.</li>
+                                    <li>Categoriza los movimientos pendientes y marca <em>Regla</em> para no repetirlo la próxima vez.</li>
+                                    <li>Compara el saldo de cada cuenta con el banco y cierra la revisión para guardar el resumen histórico.</li>
+                                </ol>
+                            </div>
+                            <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                <h4 class="font-bold text-gray-800"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Privacidad y PIN maestro</h4>
+                                <p class="text-gray-600">Los datos se cifran en tu dispositivo con <strong>AES-GCM (256 bits)</strong> antes de enviarse a la nube. El PIN maestro nunca se almacena en el servidor ni en el navegador.</p>
+                            </div>
+                        </div>`;
+                }
+
+                return `
+                    <div class="space-y-4">
+                        <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+                            <button onclick="${fn}('visor')" class="${tabCls('visor')}"><i class="fa-solid fa-eye mr-1.5"></i>Modo Visor</button>
+                            <button onclick="${fn}('admin')" class="${tabCls('admin')}"><i class="fa-solid fa-sliders mr-1.5"></i>Modo Admin</button>
+                            <button onclick="${fn}('rutina')" class="${tabCls('rutina')}"><i class="fa-solid fa-clipboard-check mr-1.5"></i>Revisión y Privacidad</button>
+                        </div>
+                        ${content}
+                    </div>`;
+            },
+            renderTab: () => {
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda</h2><p class="text-sm text-gray-500">Guía separada para consulta familiar (Visor) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+            },
+            switchTabSection: (section) => {
+                helpApp._section = section;
+                helpApp.renderTab();
+            },
+            openModal: (section = null) => {
+                helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'visor');
+                ui.showModal('Ayuda — Visor y Admin', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+            },
+            switchModalSection: (section) => {
+                helpApp._section = section;
+                helpApp.openModal(section);
+            }
+        };
+
         window.onload = async () => await app.init();
     </script>
 <!-- Registro del Service Worker y actualización automática -->
@@ -1040,11 +2011,12 @@
                     .catch(err => console.error('Fallo al registrar el Service Worker:', err));
             });
 
-            let refreshing;
+            const hadController = !!navigator.serviceWorker.controller;
+            let refreshing = false;
             navigator.serviceWorker.addEventListener('controllerchange', () => {
-                if (refreshing) return;
-                window.location.reload();
+                if (!hadController || refreshing) return;
                 refreshing = true;
+                window.location.reload();
             });
         }
     </script>

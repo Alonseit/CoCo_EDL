@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zerobudget-v0.1.15';
+const CACHE_NAME = 'zerobudget-v0.3.0';
 
 // Archivos estáticos a cachear para modo offline
 const ASSETS_TO_CACHE = [
@@ -11,9 +11,7 @@ const ASSETS_TO_CACHE = [
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS_TO_CACHE);
-    })
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS_TO_CACHE))
   );
   self.skipWaiting(); // Fuerza la instalación inmediata
 });
@@ -22,11 +20,9 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((cacheNames) => {
       return Promise.all(
-        cacheNames.map((cache) => {
-          if (cache !== CACHE_NAME) {
-            return caches.delete(cache);
-          }
-        })
+        cacheNames
+          .filter((cache) => cache !== CACHE_NAME)
+          .map((cache) => caches.delete(cache))
       );
     })
   );
@@ -34,24 +30,26 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Ignorar peticiones a Google Apps Script o peticiones que no sean GET
-  if (event.request.url.includes('script.google.com') || event.request.method !== 'GET') {
+  const { request } = event;
+  // Ignorar peticiones a Google Apps Script, no-GET o esquemas no HTTP(S)
+  if (
+    request.method !== 'GET' ||
+    !request.url.startsWith('http') ||
+    request.url.includes('script.google.com')
+  ) {
     return;
   }
-  
+
   // Estrategia Network-First: Intenta ir a la red, si falla (offline), devuelve la caché
   event.respondWith(
-    fetch(event.request)
+    fetch(request)
       .then((networkResponse) => {
-        // Actualiza la caché silenciosamente con la nueva versión descargada
-        return caches.open(CACHE_NAME).then((cache) => {
-          cache.put(event.request, networkResponse.clone());
-          return networkResponse;
-        });
+        if (networkResponse && (networkResponse.ok || networkResponse.type === 'opaque')) {
+          const responseClone = networkResponse.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(request, responseClone));
+        }
+        return networkResponse;
       })
-      .catch(() => {
-        // Fallo de red (offline), intenta recuperar de la caché
-        return caches.match(event.request);
-      })
+      .catch(() => caches.match(request))
   );
 });
