@@ -6,6 +6,7 @@
     <title>ZeroBudget - Finanzas Familiares</title>
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="./manifest.json">
@@ -46,7 +47,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.3</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.5</span>
                 </h1>
             </div>
             
@@ -1166,13 +1167,13 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', month: '', uncatOnly: false },
+            _txFilter: { q: '', acc: '', month: '__current__', uncatOnly: false },
             setTxFilter: (key, val) => {
                 app._txFilter[key] = val;
                 app.renderAdminTransactions();
             },
             clearTxFilter: () => {
-                app._txFilter = { q: '', acc: '', month: '', uncatOnly: false };
+                app._txFilter = { q: '', acc: '', month: '__current__', uncatOnly: false };
                 app.renderAdminTransactions();
             },
             applyRulesToExisting: () => {
@@ -1242,10 +1243,13 @@
                 const f = app._txFilter;
                 const qNorm = engine.normalizePayee(f.q);
 
+                const currentM = store.data.settings.currentMonth;
+                const activeMonthFilter = f.month === '__current__' ? currentM : (f.month === 'all' ? '' : f.month);
+
                 const txs = allTxs.filter(t => {
                     const isTransfer = t.type === 'transfer' && t.transferAccountId;
                     if (f.acc && t.accountId !== f.acc && !(isTransfer && t.transferAccountId === f.acc)) return false;
-                    if (f.month && !t.date?.startsWith(f.month)) return false;
+                    if (activeMonthFilter && !t.date?.startsWith(activeMonthFilter)) return false;
                     if (f.uncatOnly && (isTransfer || t.categoryId)) return false;
                     if (qNorm) {
                         const hay = engine.normalizePayee(`${t.payee} ${idx.accountMap[t.accountId]?.name || ''} ${t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : ''}`);
@@ -1259,10 +1263,12 @@
                 store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
                 const accFilterOpts = `<option value="">Todas las cuentas</option>` + store.data.accounts.map(a => `<option value="${a.id}" ${a.id === f.acc ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
                 const monthsList = Array.from(new Set(allTxs.map(t => t.date?.substring(0, 7)).filter(Boolean))).sort().reverse();
-                const monthFilterOpts = `<option value="">Todos los meses</option>` + monthsList.map(m => `<option value="${m}" ${m === f.month ? 'selected' : ''}>${m}</option>`).join('');
+                const monthFilterOpts =
+                    `<option value="__current__" ${f.month === '__current__' ? 'selected' : ''}>Mes activo (${currentM})</option>` +
+                    `<option value="all" ${f.month === 'all' ? 'selected' : ''}>Todos los meses</option>` +
+                    monthsList.map(m => `<option value="${m}" ${m === f.month ? 'selected' : ''}>${m}</option>`).join('');
                 
                 const today = new Date();
-                const currentM = store.data.settings.currentMonth;
                 let defaultDate = getTodayLocalISO();
                 if (currentM !== getMonthString(today)) {
                     defaultDate = `${currentM}-01`;
@@ -1471,13 +1477,13 @@
                                 ${hasPrev ? `<button onclick="store.restorePrevBackup()" class="w-full bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 py-2 rounded-lg text-xs font-medium"><i class="fa-solid fa-clock-rotate-left mr-1"></i>Restaurar copia previa (${escapeHtml(prevLabel)})</button>` : ''}
                             </div>
                             <div class="bg-white rounded-xl shadow-sm border p-6">
-                                <h3 class="text-lg font-bold mb-1">Importar Extracto CSV</h3>
-                                <p class="text-xs text-gray-500 mb-3">Detecta duplicados y aplica tus reglas de auto-categorización antes de guardar.</p>
+                                <h3 class="text-lg font-bold mb-1">Importar Extracto (CSV / XLS / XLSX)</h3>
+                                <p class="text-xs text-gray-500 mb-3">Sube directamente el archivo de Sabadell (.xls), BBVA (.xlsx) o Revolut (.csv). Procesamiento 100% local.</p>
                                 <label class="block text-xs text-gray-500 mb-1">Cuenta destino</label>
                                 <select id="csv-acc" class="w-full border rounded-lg p-2 text-sm mb-3">${accOpts || '<option value="">Crea una cuenta primero</option>'}</select>
-                                <input type="file" id="csv-file" class="hidden" accept=".csv,.txt,.tsv" onchange="csvApp.loadFile(event.target.files[0])">
+                                <input type="file" id="csv-file" class="hidden" accept=".csv,.txt,.tsv,.xls,.xlsx" onchange="csvApp.loadFile(event.target.files[0])">
                                 <div class="flex gap-2 mb-2">
-                                    <button onclick="document.getElementById('csv-file').click()" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium"><i class="fa-solid fa-file-csv mr-1"></i>Cargar archivo .csv</button>
+                                    <button onclick="document.getElementById('csv-file').click()" class="px-3 py-1.5 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-xs font-medium"><i class="fa-solid fa-file-excel text-emerald-600 mr-1"></i>Cargar .csv / .xls / .xlsx</button>
                                     <span class="text-[11px] text-gray-400 self-center">o pega el texto abajo</span>
                                 </div>
                                 <textarea id="csv-area" rows="4" class="w-full border rounded-lg p-3 text-xs mb-3 font-mono" placeholder="Fecha;Concepto;Importe (o Cargo;Abono)&#10;2026-12-20;MERCADONA;-45,50"></textarea>
@@ -1504,13 +1510,36 @@
             _meta: null,
             loadFile: (file) => {
                 if (!file) return;
+                const name = (file.name || '').toLowerCase();
+                const isExcel = name.endsWith('.xls') || name.endsWith('.xlsx');
                 const r = new FileReader();
-                r.onload = (e) => {
-                    const area = document.getElementById('csv-area');
-                    if (area) area.value = e.target.result || '';
-                    csvApp.previewFromTextarea();
-                };
-                r.readAsText(file, 'utf-8');
+                if (isExcel) {
+                    if (typeof XLSX === 'undefined') {
+                        return ui.showToast("Librería Excel no disponible (¿sin conexión?). Exporta a CSV o reconecta.", "error");
+                    }
+                    r.onload = (e) => {
+                        try {
+                            const data = new Uint8Array(e.target.result);
+                            const wb = XLSX.read(data, { type: 'array', cellDates: false });
+                            const firstSheet = wb.Sheets[wb.SheetNames[0]];
+                            const text = XLSX.utils.sheet_to_csv(firstSheet, { FS: ';', dateNF: 'dd/mm/yyyy', blankrows: false });
+                            const area = document.getElementById('csv-area');
+                            if (area) area.value = text || '';
+                            csvApp.previewFromTextarea();
+                        } catch (err) {
+                            console.error("Error leyendo Excel:", err);
+                            ui.showToast("No se pudo leer el archivo Excel", "error");
+                        }
+                    };
+                    r.readAsArrayBuffer(file);
+                } else {
+                    r.onload = (e) => {
+                        const area = document.getElementById('csv-area');
+                        if (area) area.value = e.target.result || '';
+                        csvApp.previewFromTextarea();
+                    };
+                    r.readAsText(file, 'utf-8');
+                }
             },
             splitLine: (line, delim) => {
                 const out = [];
@@ -1566,9 +1595,9 @@
                     const d = line.includes('\t') ? '\t' : (line.includes(';') ? ';' : ',');
                     const cols = csvApp.splitLine(line, d).map(norm);
                     if (cols.length < 3) continue;
-                    const hasDate = cols.some(c => c.includes('fecha') || c.includes('date') || c.includes('f. valor') || c.includes('f. operativa'));
-                    const hasText = cols.some(c => c.includes('concepto') || c.includes('description') || c.includes('descripcion') || c.includes('movimiento'));
-                    const hasAmt = cols.some(c => c.includes('importe') || c.includes('amount') || c.includes('cargo') || c.includes('abono'));
+                    const hasDate = cols.some(c => c === 'data' || c === 'd. valor' || c.includes('fecha') || c.includes('date') || c.includes('f. valor') || c.includes('f. operativa'));
+                    const hasText = cols.some(c => c.includes('concepto') || c.includes('concepte') || c.includes('description') || c.includes('descripcion') || c.includes('movimiento') || c.includes('moviment'));
+                    const hasAmt = cols.some(c => c === 'import' || c.includes('importe') || c.includes('amount') || c.includes('cargo') || c.includes('abono'));
                     if (hasDate && (hasText || hasAmt)) {
                         headerIdx = i;
                         delim = d;
@@ -1593,36 +1622,50 @@
 
                 const rawHeaders = csvApp.splitLine(lines[headerIdx], delim);
                 const nh = rawHeaders.map(norm);
-                const findCol = (preds) => nh.findIndex(h => preds.some(p => p(h)));
+                const findCol = (preds) => {
+                    for (const p of preds) {
+                        const i = nh.findIndex(p);
+                        if (i >= 0) return i;
+                    }
+                    return -1;
+                };
 
                 let bank = 'Genérico';
-                const isRevolut = nh.includes('started date') || (nh.includes('product') && nh.includes('description') && nh.includes('amount'));
-                const isBBVA = nh.some(h => h.includes('f. valor') || h === 'f.valor') && nh.some(h => h === 'movimiento' || h === 'divisa' || h === 'observaciones');
+                const isRevolut = nh.includes('started date')
+                    || nh.includes('fecha de inicio')
+                    || (nh.includes('product') && nh.includes('description') && nh.includes('amount'))
+                    || (nh.includes('producto') && nh.includes('descripcion') && nh.includes('importe'));
+                const isBBVA = nh.some(h => h.includes('f. valor') || h === 'f.valor' || h.includes('d. valor') || h === 'd.valor')
+                    && nh.some(h => h === 'movimiento' || h === 'moviment' || h === 'divisa' || h === 'observaciones' || h === 'observacions');
                 const isSabadell = nh.some(h => h.includes('f. operativa') || h.includes('fecha operativa')) || (nh.some(h => h.includes('referencia 1')));
 
                 let dateCol = -1, payeeCol = -1, payeeExtraCol = -1, amountCol = -1, creditCol = -1, stateCol = -1;
 
                 if (isRevolut) {
                     bank = 'Revolut';
-                    dateCol = findCol([h => h === 'completed date', h => h === 'started date', h => h.includes('date'), h => h.includes('fecha')]);
-                    payeeCol = findCol([h => h === 'description', h => h.includes('descripcion'), h => h.includes('concepto')]);
-                    amountCol = findCol([h => h === 'amount', h => h.includes('importe')]);
+                    dateCol = findCol([
+                        h => h === 'completed date', h => h === 'fecha de finalizacion',
+                        h => h === 'started date', h => h === 'fecha de inicio',
+                        h => h.includes('date'), h => h.includes('fecha')
+                    ]);
+                    payeeCol = findCol([h => h === 'description', h => h === 'descripcion', h => h.includes('descripcion'), h => h.includes('concepto')]);
+                    amountCol = findCol([h => h === 'amount', h => h === 'importe', h => h.includes('importe')]);
                     stateCol = findCol([h => h === 'state', h => h.includes('estado')]);
                 } else if (isBBVA) {
                     bank = 'BBVA';
-                    dateCol = findCol([h => h === 'fecha', h => h.includes('f. valor'), h => h.includes('fecha')]);
-                    payeeCol = findCol([h => h === 'concepto', h => h.includes('concepto')]);
-                    payeeExtraCol = findCol([h => h === 'movimiento', h => h === 'observaciones']);
-                    amountCol = findCol([h => h === 'importe', h => h.includes('importe')]);
+                    dateCol = findCol([h => h === 'fecha', h => h === 'data', h => h.includes('f. valor'), h => h.includes('d. valor'), h => h.includes('fecha')]);
+                    payeeCol = findCol([h => h === 'concepto', h => h === 'concepte', h => h.includes('concepto'), h => h.includes('concepte')]);
+                    payeeExtraCol = findCol([h => h === 'movimiento', h => h === 'moviment', h => h === 'observaciones', h => h === 'observacions']);
+                    amountCol = findCol([h => h === 'importe', h => h === 'import', h => h.includes('importe')]);
                 } else if (isSabadell) {
                     bank = 'Sabadell';
                     dateCol = findCol([h => h.includes('f. operativa'), h => h.includes('fecha operativa'), h => h.includes('fecha')]);
                     payeeCol = findCol([h => h === 'concepto', h => h.includes('concepto')]);
                     amountCol = findCol([h => h === 'importe', h => h.includes('importe')]);
                 } else {
-                    dateCol = findCol([h => h === 'fecha', h => h.includes('fecha'), h => h.includes('date')]);
-                    payeeCol = findCol([h => h === 'concepto', h => h.includes('concepto'), h => h.includes('description'), h => h.includes('descripcion')]);
-                    amountCol = findCol([h => h === 'importe', h => h.includes('importe'), h => h.includes('amount'), h => h.includes('cargo')]);
+                    dateCol = findCol([h => h === 'fecha', h => h === 'data', h => h.includes('fecha'), h => h.includes('date')]);
+                    payeeCol = findCol([h => h === 'concepto', h => h === 'concepte', h => h.includes('concepto'), h => h.includes('description'), h => h.includes('descripcion')]);
+                    amountCol = findCol([h => h === 'importe', h => h === 'import', h => h.includes('importe'), h => h.includes('amount'), h => h.includes('cargo')]);
                     if (nh.some(h => h.includes('cargo')) && nh.some(h => h.includes('abono'))) {
                         amountCol = findCol([h => h.includes('cargo')]);
                         creditCol = findCol([h => h.includes('abono')]);
@@ -2392,7 +2435,7 @@
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
-                                        <li><strong>Filtros y reglas en lote:</strong> busca por concepto, cuenta, mes o <em>Solo sin categoría</em>, y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
+                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em>), busca por concepto, cuenta o <em>Solo sin categoría</em>, y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -2432,7 +2475,7 @@
                                 <div class="bg-white border rounded-xl p-4 space-y-2 md:col-span-2">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>7. Base de Datos y CSV Inteligente (Sabadell / BBVA / Revolut)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Detecta automáticamente cabeceras de <strong>BBVA</strong>, <strong>Sabadell</strong> y <strong>Revolut</strong> (incluso saltando líneas de resumen iniciales y omitiendo movimientos <em>PENDING / REVERTED / DECLINED</em> en Revolut).</li>
+                                        <li>Sube directamente <strong>.xls (Sabadell)</strong>, <strong>.xlsx (BBVA)</strong> o <strong>.csv (Revolut ES/EN)</strong>; todo se lee localmente en tu navegador sin subir archivos a terceros. Salta líneas iniciales y omite movimientos <em>PENDING / REVERTED / DECLINED</em> en Revolut.</li>
                                         <li>En la <strong>previsualización</strong> puedes ajustar manualmente las columnas (<em>Fecha, Concepto, Importe/Cargo, Abono</em>), usar <strong>Solo nuevas</strong> y corregir categorías antes de confirmar. Las filas repetidas quedan desmarcadas automáticamente.</li>
                                         <li><strong>Consejo para carga anual:</strong> añade primero un movimiento de <em>Saldo inicial</em> por cuenta (a fecha <code>2025-12-31</code> o <code>2026-01-01</code>) para que el saldo registrado cuadre con el banco.</li>
                                         <li>Antes de cada importación masiva se guarda una <strong>copia previa local cifrada</strong> por si necesitas revertir en un clic.</li>
@@ -2481,7 +2524,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.3</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.5</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -2489,7 +2532,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.3)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.5)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
