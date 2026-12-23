@@ -47,7 +47,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.5</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.6</span>
                 </h1>
             </div>
             
@@ -1194,6 +1194,110 @@
                     ui.showToast("No se encontraron movimientos sin categoría que coincidan con tus reglas", "info");
                 }
             },
+            openEditTx: (txId) => {
+                const t = store.data.transactions.find(x => x.id === txId);
+                if (!t) return;
+                const isTrf = t.type === 'transfer' && t.transferAccountId;
+                const catOpts = `<option value="">-- Ingreso a Asignar / Sin cat. --</option>` +
+                    store.data.categories.map(c => `<option value="${c.id}" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                const accOpts = (sel) => store.data.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
+                const displayAmt = isTrf ? Math.abs(Number(t.amount) || 0) : (Number(t.amount) || 0);
+
+                const body = `
+                    <div class="space-y-3 text-sm">
+                        <div class="inline-flex rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
+                            <button type="button" id="etx-mode-std" onclick="app.setEditTxMode('standard')" class="px-3 py-1 rounded-md ${!isTrf ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-600'}">Movimiento</button>
+                            <button type="button" id="etx-mode-trf" onclick="app.setEditTxMode('transfer')" class="px-3 py-1 rounded-md ${isTrf ? 'bg-white text-sky-700 shadow-sm' : 'text-gray-600'}">⇄ Transferencia interna</button>
+                        </div>
+                        <input type="hidden" id="etx-type" value="${isTrf ? 'transfer' : 'standard'}">
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="etx-date" value="${escapeHtml(t.date || '')}" class="w-full border rounded-lg p-2 text-sm"></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Importe (€)</label><input type="number" step="0.01" id="etx-amount" value="${displayAmt.toFixed(2)}" class="w-full border rounded-lg p-2 text-sm text-right"></div>
+                        </div>
+                        <div><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="etx-payee" value="${escapeHtml(t.payee || '')}" class="w-full border rounded-lg p-2 text-sm"></div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div><label id="etx-acc-label" class="block text-xs text-gray-500 mb-1">${isTrf ? 'Cuenta origen' : 'Cuenta'}</label><select id="etx-acc" class="w-full border rounded-lg p-2 text-sm">${accOpts(t.accountId)}</select></div>
+                            <div id="etx-cat-wrap" class="${isTrf ? 'hidden' : ''}"><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="etx-cat" class="w-full border rounded-lg p-2 text-sm">${catOpts}</select></div>
+                            <div id="etx-dest-wrap" class="${isTrf ? '' : 'hidden'}"><label class="block text-xs text-gray-500 mb-1">Cuenta destino</label><select id="etx-dest" class="w-full border rounded-lg p-2 text-sm">${accOpts(t.transferAccountId || '')}</select></div>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                            <label class="flex items-center gap-1.5 text-gray-700 cursor-pointer"><input type="checkbox" id="etx-cleared" ${t.cleared ? 'checked' : ''} class="text-emerald-600"> Conciliado</label>
+                            <label id="etx-rule-wrap" class="${isTrf ? 'hidden' : 'flex'} items-center gap-1.5 text-indigo-700 cursor-pointer"><input type="checkbox" id="etx-save-rule"> Guardar regla automática</label>
+                        </div>
+                    </div>`;
+                const footer = `<button onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cancelar</button>
+                    <button onclick="app.saveEditTx('${t.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Guardar cambios</button>`;
+                ui.showModal('Editar Transacción', body, footer);
+            },
+            setEditTxMode: (mode) => {
+                const isTrf = mode === 'transfer';
+                document.getElementById('etx-type').value = mode;
+                document.getElementById('etx-cat-wrap')?.classList.toggle('hidden', isTrf);
+                document.getElementById('etx-dest-wrap')?.classList.toggle('hidden', !isTrf);
+                const ruleWrap = document.getElementById('etx-rule-wrap');
+                if (ruleWrap) {
+                    ruleWrap.classList.toggle('hidden', isTrf);
+                    ruleWrap.classList.toggle('flex', !isTrf);
+                }
+                const accLbl = document.getElementById('etx-acc-label');
+                if (accLbl) accLbl.innerText = isTrf ? 'Cuenta origen' : 'Cuenta';
+                const btnStd = document.getElementById('etx-mode-std');
+                const btnTrf = document.getElementById('etx-mode-trf');
+                if (btnStd && btnTrf) {
+                    btnStd.className = `px-3 py-1 rounded-md ${!isTrf ? 'bg-white text-emerald-700 shadow-sm' : 'text-gray-600'}`;
+                    btnTrf.className = `px-3 py-1 rounded-md ${isTrf ? 'bg-white text-sky-700 shadow-sm' : 'text-gray-600'}`;
+                }
+            },
+            saveEditTx: (txId) => {
+                const t = store.data.transactions.find(x => x.id === txId);
+                if (!t) return;
+                const mode = document.getElementById('etx-type')?.value || 'standard';
+                const date = document.getElementById('etx-date')?.value || '';
+                const payee = (document.getElementById('etx-payee')?.value || '').trim();
+                const rawAmount = roundMoney(parseFloat(document.getElementById('etx-amount')?.value));
+                const acc = document.getElementById('etx-acc')?.value || '';
+                const cleared = !!document.getElementById('etx-cleared')?.checked;
+                if (!date || !payee || isNaN(rawAmount) || rawAmount === 0 || !acc) {
+                    return ui.showToast("Rellena fecha, concepto, cuenta e importe ≠ 0", "error");
+                }
+
+                if (mode === 'transfer') {
+                    const dest = document.getElementById('etx-dest')?.value || '';
+                    if (!dest || dest === acc) return ui.showToast("Elige una cuenta destino distinta a la origen", "error");
+                    t.type = 'transfer';
+                    t.date = date;
+                    t.payee = payee;
+                    t.accountId = acc;
+                    t.transferAccountId = dest;
+                    t.categoryId = null;
+                    t.amount = Math.abs(rawAmount);
+                    t.cleared = cleared;
+                    delete t.hash;
+                } else {
+                    const categoryId = document.getElementById('etx-cat')?.value || null;
+                    const saveRule = !!document.getElementById('etx-save-rule')?.checked;
+                    t.type = 'standard';
+                    t.date = date;
+                    t.payee = payee;
+                    t.accountId = acc;
+                    delete t.transferAccountId;
+                    t.categoryId = categoryId;
+                    t.amount = rawAmount;
+                    t.cleared = cleared;
+                    t.hash = engine.computeTxHash(date, rawAmount, payee, acc);
+
+                    if (saveRule && categoryId) {
+                        if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+                        const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === engine.normalizePayee(payee));
+                        if (!exists) store.data.payeeRules.push({ id: generateId(), pattern: payee, categoryId });
+                    }
+                }
+                if (cleared) store.data.settings.lastReconciled = getTodayLocalISO();
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast("Transacción actualizada", "success");
+            },
             openConvertToTransfer: (txId) => {
                 const t = store.data.transactions.find(x => x.id === txId);
                 if (!t || t.type === 'transfer') return;
@@ -1324,6 +1428,7 @@
                             ? `<span class="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⇄ ${escapeHtml(accName)} → ${escapeHtml(destName)}</span>`
                             : (cat ? `<span class="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(cat.name)}</span>` : (t.amount > 0 ? `<span class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px]">Ingreso a asignar</span>` : `<span class="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[10px]">Sin categoría</span>`));
                         const authorTag = t.author ? `<span class="text-[10px] text-gray-400">· ${escapeHtml(t.author)}</span>` : '';
+                        const editBtn = `<button onclick="app.openEditTx('${t.id}')" class="text-gray-400 hover:text-emerald-600 mr-2" title="Editar transacción"><i class="fa-solid fa-pen-to-square"></i></button>`;
                         const convBtn = isTransfer ? '' : `<button onclick="app.openConvertToTransfer('${t.id}')" class="text-sky-500 hover:text-sky-700 mr-2" title="Convertir a transferencia interna"><i class="fa-solid fa-right-left"></i></button>`;
                         html += `<tr class="hover:bg-gray-50">
                             <td class="p-4 text-center"><input type="checkbox" ${t.cleared ? 'checked' : ''} onchange="app.toggleTx('${t.id}', this.checked)" class="text-emerald-600"></td>
@@ -1337,7 +1442,7 @@
                             </td>
                             <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${isTransfer ? 'Interna' : escapeHtml(accName)}</span></td>
                             <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrency(Math.abs(t.amount)) : formatCurrency(t.amount)}</td>
-                            <td class="p-4 text-center whitespace-nowrap">${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>
+                            <td class="p-4 text-center whitespace-nowrap">${editBtn}${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>
                         </tr>`; 
                     });
                 }
@@ -2364,7 +2469,7 @@
             }
         };
 
-        // --- SUBMODULE: AYUDA (SEPARACIÓN CLARA VISOR VS ADMIN) ---
+        // --- SUBMODULE: AYUDA (SEPARACIÓN CLARA USUARIO VS ADMIN) ---
         const helpApp = {
             _section: 'usuario',
             buildHtml: (section, inModal = false) => {
@@ -2436,6 +2541,7 @@
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em>), busca por concepto, cuenta o <em>Solo sin categoría</em>, y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
+                                        <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría, cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -2493,7 +2599,7 @@
                             <div class="bg-white border rounded-xl p-4 space-y-2">
                                 <h4 class="font-bold text-gray-800">Checklist rápido de revisión familiar (5–10 minutos)</h4>
                                 <ol class="list-decimal pl-5 space-y-2 text-gray-600">
-                                    <li><strong>Importa extractos (Base de Datos):</strong> selecciona la cuenta, carga o pega el CSV y confirma solo las filas nuevas (los duplicados ya vienen desmarcados).</li>
+                                    <li><strong>Importa extractos (Base de Datos):</strong> selecciona la cuenta, carga tu archivo (<code>.xls</code>, <code>.xlsx</code> o <code>.csv</code>) o pega el texto y confirma solo las filas nuevas (los duplicados ya vienen desmarcados).</li>
                                     <li><strong>Pulsa «Iniciar Revisión» (barra Admin):</strong> te guía paso a paso mostrando cuántos días han pasado desde la última conciliación.</li>
                                     <li><strong>Clasifica pendientes:</strong> asigna categoría a los movimientos sin clasificar y marca la casilla <em>Regla</em> en comercios habituales para ahorrar tiempo en futuras cargas.</li>
                                     <li><strong>Cuadra saldos con el banco:</strong> introduce el saldo real de cada cuenta para comprobar si hay alguna diferencia (ideal: <em>✓ Cuadrado</em>) y marca los movimientos como conciliados.</li>
@@ -2503,7 +2609,7 @@
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div class="bg-white border rounded-xl p-4 space-y-1.5">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-users text-indigo-500 mr-1.5"></i>Uso compartido entre miembros</h4>
-                                    <p class="text-gray-600">Cuando varios miembros usan la app, conviene pulsar el botón de <strong>sincronización (nube)</strong> antes de empezar a editar. Los guardados rápidos se agrupan automáticamente para evitar sobrescrituras entre cambios seguidos.</p>
+                                    <p class="text-gray-600">Al abrir la app siempre se posiciona en el <strong>mes actual</strong>. Cuando varios miembros la usan, conviene pulsar el botón de <strong>sincronización (nube)</strong> antes de empezar a editar; los guardados rápidos se agrupan automáticamente para evitar sobrescrituras.</p>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-1.5">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Privacidad y PIN maestro</h4>
@@ -2524,7 +2630,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.5</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.6</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -2532,7 +2638,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.5)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.6)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
