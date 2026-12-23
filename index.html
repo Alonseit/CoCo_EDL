@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ZeroBudget - Finanzas Familiares</title>
     <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
     <link rel="manifest" href="./manifest.json">
@@ -20,6 +21,15 @@
         .toggle-checkbox:checked + .toggle-label { background-color: #10B981; }
         .toggle-checkbox { left: 0; z-index: 1; border-color: #e5e7eb; transition: transform 0.3s ease-in-out, border-color 0.3s ease-in-out; }
         .toggle-label { width: 3rem; height: 1.5rem; background-color: #e5e7eb; border-radius: 9999px; transition: background-color 0.3s ease-in-out; }
+
+        /* Impresión / PDF limpio para Informes */
+        @media print {
+            body { height: auto !important; overflow: visible !important; background: #ffffff !important; }
+            header, #toast-container, #modal-overlay, .no-print { display: none !important; }
+            #main-content { overflow: visible !important; padding: 0 !important; }
+            .print-break-avoid { break-inside: avoid; page-break-inside: avoid; }
+            .print-card { box-shadow: none !important; border: 1px solid #d1d5db !important; }
+        }
     </style>
 </head>
 <body class="text-gray-800 h-screen flex flex-col overflow-hidden">
@@ -32,7 +42,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.3.0</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.4.0</span>
                 </h1>
             </div>
             
@@ -69,6 +79,7 @@
                 <div class="flex">
                     <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm">Presupuesto</button>
                     <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Transacciones</button>
+                    <button onclick="app.setTab('reports')" id="tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
                     <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Cuentas</button>
                     <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Ajustes y Reglas</button>
                     <button onclick="app.setTab('data')" id="tab-data" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Base de Datos</button>
@@ -791,7 +802,7 @@
                 if (isAdmin) {
                     document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
                     document.getElementById('admin-subnav').classList.remove('hidden');
-                    ['budget', 'transactions', 'accounts', 'settings', 'data', 'help'].forEach(t => {
+                    ['budget', 'transactions', 'reports', 'accounts', 'settings', 'data', 'help'].forEach(t => {
                         const el = document.getElementById(`tab-${t}`);
                         if (!el) return;
                         if(store.data.settings.activeTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
@@ -799,6 +810,7 @@
                     });
                     if(store.data.settings.activeTab === 'budget') app.renderAdminBudget();
                     else if(store.data.settings.activeTab === 'transactions') app.renderAdminTransactions();
+                    else if(store.data.settings.activeTab === 'reports') reportsApp.render();
                     else if(store.data.settings.activeTab === 'accounts') app.renderAdminAccounts();
                     else if(store.data.settings.activeTab === 'settings') settingsApp.renderAdminSettings();
                     else if(store.data.settings.activeTab === 'data') app.renderAdminData();
@@ -815,7 +827,32 @@
                 const month = store.data.settings.currentMonth;
                 const daysSinceRec = engine.getDaysSinceReconciliation();
                 const isRecStale = typeof daysSinceRec === 'number' && daysSinceRec > 7;
-                let html = `<div class="max-w-3xl mx-auto space-y-6 pb-20"><div class="grid grid-cols-2 gap-4"><div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold ${isRecStale ? 'text-red-500' : 'text-emerald-600'}">${daysSinceRec}</span><span class="text-sm text-gray-500">días</span></div></div><div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Edad del Dinero</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold text-indigo-600">${engine.getAgeOfMoney()}</span><span class="text-sm text-gray-500">días</span></div></div></div>`;
+                const mStart = `${month}-01`;
+                const [my, mm] = month.split('-').map(Number);
+                const mEnd = `${month}-${String(new Date(my, mm, 0).getDate()).padStart(2, '0')}`;
+                const mSum = analytics.getSummary(mStart, mEnd);
+                const mBurn = analytics.getMonthlyBurnRate(month);
+                const burnWarn = mBurn.pctSpent > mBurn.pctElapsed + 10;
+                let html = `<div class="max-w-3xl mx-auto space-y-6 pb-20">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold ${isRecStale ? 'text-red-500' : 'text-emerald-600'}">${daysSinceRec}</span><span class="text-sm text-gray-500">días</span></div></div>
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Edad del Dinero</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold text-indigo-600">${engine.getAgeOfMoney()}</span><span class="text-sm text-gray-500">días</span></div></div>
+                    </div>
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wide text-gray-600">Resumen del mes (${month})</span>
+                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${burnWarn ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}">Ritmo: ${mBurn.pctSpent}% / ${mBurn.pctElapsed}% mes</span>
+                        </div>
+                        <div class="grid grid-cols-3 gap-2 text-center">
+                            <div><div class="text-sm sm:text-base font-bold text-emerald-600">+${formatCurrency(mSum.inflows)}</div><div class="text-[10px] text-gray-400">Ingresos</div></div>
+                            <div><div class="text-sm sm:text-base font-bold text-red-500">-${formatCurrency(mSum.outflows)}</div><div class="text-[10px] text-gray-400">Gastos</div></div>
+                            <div><div class="text-sm sm:text-base font-bold ${mSum.net >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(mSum.net)}</div><div class="text-[10px] text-gray-400">Ahorro (${mSum.savingsRate}%)</div></div>
+                        </div>
+                        <div class="relative w-full h-2 bg-gray-100 rounded-full overflow-hidden" title="Gasto en variables vs día del mes">
+                            <div class="h-full ${burnWarn ? 'bg-amber-500' : 'bg-emerald-500'} rounded-full transition-all" style="width:${Math.min(100, mBurn.pctSpent)}%"></div>
+                            <div class="absolute top-0 bottom-0 w-0.5 bg-gray-800/70" style="left:${Math.min(100, mBurn.pctElapsed)}%" title="Progreso actual del mes"></div>
+                        </div>
+                    </div>`;
                 store.data.categoryGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
                     if(cats.length === 0) return;
@@ -1880,85 +1917,128 @@
                 if (section === 'visor') {
                     content = `
                         <div class="space-y-4">
-                            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
-                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base mb-1"><i class="fa-solid fa-eye"></i> Modo Visor — Consulta Familiar</div>
-                                <p class="text-sm text-emerald-900/80">Pensado para que cualquier miembro de la familia consulte el estado del presupuesto y los saldos <strong>sin riesgo de modificar datos por error</strong>.</p>
+                            <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
+                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Visor — Consulta Familiar (Solo lectura)</div>
+                                <p class="text-sm text-emerald-900/85">Está diseñado para que cualquier miembro de la familia pueda consultar de un vistazo <strong>cuánto queda por gastar en cada categoría</strong> y el saldo de las cuentas, <strong>sin riesgo de alterar ni borrar datos</strong> por accidente.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-gauge-high text-indigo-500 mr-1.5"></i>Indicadores superiores</h4>
-                                    <ul class="list-disc pl-5 space-y-1 text-gray-600">
-                                        <li><strong>Última Conciliación:</strong> días desde la última revisión. En verde si es ≤ 7 días; orientativo si pasa de 7.</li>
-                                        <li><strong>Edad del Dinero:</strong> cuántos días de media lleva el dinero guardado antes de gastarse.</li>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li><strong>Última Conciliación:</strong> muestra cuántos días han pasado desde que alguien revisó y cuadró los saldos con el banco. Aparece en <strong>verde</strong> hasta 7 días y en <strong>rojo</strong> a partir de 8 como aviso orientativo (no bloquea nada).</li>
+                                        <li><strong>Edad del Dinero:</strong> estima cuántos días de media lleva el dinero guardado en las cuentas antes de gastarse (basado en los últimos 10 gastos). Cuanto más alto sea el número, mayor colchón financiero tiene la familia (idealmente 30+ días).</li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-line text-sky-500 mr-1.5"></i>Resumen del mes y barra de ritmo</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>Resume los <strong>Ingresos</strong>, <strong>Gastos</strong> y <strong>Ahorro Neto (%)</strong> del mes sin contar transferencias internas entre cuentas familiares.</li>
+                                        <li>La <strong>barra horizontal</strong> compara el <em>% gastado en categorías variables</em> con la <em>marca vertical negra</em> (día actual del mes). Si el relleno supera la marca en más de un 10%, se pone en ámbar: significa que este mes se está gastando más rápido de lo habitual.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-pie text-emerald-500 mr-1.5"></i>Anillos de cada categoría</h4>
-                                    <ul class="list-disc pl-5 space-y-1 text-gray-600">
-                                        <li><strong>Verde:</strong> presupuesto todavía disponible en el mes.</li>
-                                        <li><strong>Rojo:</strong> dinero ya gastado (o categoría en descubierto si el disponible es negativo).</li>
-                                        <li>El texto muestra <code>gastado / financiado</code> y el saldo exacto disponible.</li>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li><strong>Arco verde:</strong> proporción del presupuesto que todavía queda disponible.</li>
+                                        <li><strong>Arco rojo:</strong> dinero ya gastado este mes. Si todo el anillo está rojo y el saldo es negativo, indica que la categoría tiene <em>descubierto</em> y conviene comentarlo en la próxima revisión.</li>
+                                        <li><strong>Texto:</strong> <code>gastado / financiado</code> indica cuánto has gastado sobre el total disponible (asignado + sobrante acumulado del mes anterior).</li>
+                                        <li><strong>Subtítulo:</strong> muestra la meta mensual o la fecha límite de un objetivo (ej. <em>Seguro Coche 06/2027</em>).</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos</h4>
-                                    <p class="text-gray-600">Pulsa cualquier cuenta (Corriente, Ahorro, Efectivo o Tarjeta) para abrir el detalle de sus movimientos y transferencias internas.</p>
-                                </div>
-                                <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-cloud-arrow-down text-emerald-600 mr-1.5"></i>Actualizar datos</h4>
-                                    <p class="text-gray-600">Pulsa el icono de la nube en la barra superior para descargar la última versión guardada por otro miembro de la familia.</p>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas, Saldos y Sincronización</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>Pulsa cualquier tarjeta de cuenta (<strong>Corriente</strong>, <strong>Ahorro</strong>, <strong>Efectivo</strong> o <strong>Tarjeta de Crédito</strong>) para abrir una lista con sus últimos movimientos, categoría y transferencias internas (<code>⇄</code>).</li>
+                                        <li><strong>Icono de la nube (arriba):</strong> descarga la última versión guardada por otro miembro de la familia. Si el icono está en verde, todo está sincronizado; si está en rojo, revisa la conexión.</li>
+                                    </ul>
                                 </div>
                             </div>
                         </div>`;
                 } else if (section === 'admin') {
                     content = `
                         <div class="space-y-4">
-                            <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base mb-1"><i class="fa-solid fa-sliders"></i> Modo Admin — Gestión y Revisión</div>
-                                <p class="text-sm text-indigo-900/80">Aquí se registran movimientos, se importan extractos bancarios, se asigna el presupuesto mensual y se cierran las revisiones familiares.</p>
+                            <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-sliders"></i> Modo Admin — Gestión, Análisis y Revisión</div>
+                                <p class="text-sm text-indigo-900/85">Actívalo con el interruptor superior para configurar el presupuesto, registrar movimientos, importar extractos bancarios, consultar informes detallados y realizar las revisiones familiares.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                    <h4 class="font-bold text-gray-800">1. Presupuesto</h4>
-                                    <p class="text-gray-600">Asigna el dinero disponible a cada categoría. Usa <strong>Auto-asignar</strong> para repartir según metas y pulsa cualquier saldo rojo para <strong>Cubrir Descubierto</strong> desde otra categoría.</p>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-envelope-open-text text-emerald-600 mr-1.5"></i>1. Presupuesto (Método Base Cero)</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>El recuadro superior muestra el <strong>Disponible para Asignar</strong> (dinero real en cuentas + ingreso previsto como una nómina pendiente, menos lo ya repartido). El objetivo es dejarlo en <strong>0,00 €</strong> dando una función a cada euro.</li>
+                                        <li><strong>Auto-asignar:</strong> reparte automáticamente según las metas configuradas (en variables resta el sobrante del mes anterior; en objetivos con fecha calcula la cuota mensual necesaria).</li>
+                                        <li><strong>Cubrir Descubierto:</strong> si una categoría queda en rojo (negativo), pulsa sobre su saldo rojo para traspasar dinero desde otra categoría con saldo positivo.</li>
+                                    </ul>
                                 </div>
-                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                    <h4 class="font-bold text-gray-800">2. Transacciones y Transferencias</h4>
-                                    <p class="text-gray-600">Elige <strong>Movimiento</strong> para ingresos/gastos reales o <strong>⇄ Transferencia interna</strong> para traspasos entre cuentas o pago de tarjeta (no distorsionan ingresos ni gastos).</p>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-right-left text-sky-600 mr-1.5"></i>2. Transacciones y Transferencias</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
+                                        <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. Ajusta ambos saldos <strong>sin inflar ni ingresos ni gastos</strong> en los informes ni en la Edad del Dinero.</li>
+                                        <li>La casilla izquierda marca cada movimiento como <strong>conciliado</strong> (verificado con el banco).</li>
+                                    </ul>
                                 </div>
-                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                    <h4 class="font-bold text-gray-800">3. Cuentas</h4>
-                                    <p class="text-gray-600">Controla la <strong>Liquidez</strong>, la <strong>Deuda</strong> (tarjetas de crédito) y el <strong>Patrimonio Neto</strong> consolidado de la familia.</p>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-building-columns text-gray-600 mr-1.5"></i>3. Cuentas y Patrimonio</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>Gestiona cuentas <strong>Corrientes</strong>, de <strong>Ahorro</strong>, <strong>Efectivo</strong> y <strong>Tarjetas de Crédito</strong>.</li>
+                                        <li>El pie de página suma la <strong>Liquidez</strong> (dinero disponible en cuentas no crédito), la <strong>Deuda</strong> (saldos en tarjetas de crédito) y el <strong>Patrimonio Neto</strong> (Liquidez + Deuda).</li>
+                                    </ul>
                                 </div>
-                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                    <h4 class="font-bold text-gray-800">4. Ajustes y Reglas</h4>
-                                    <p class="text-gray-600">Crea grupos y categorías (Variable, Fijo, Acumulativo u Objetivo con fecha), define tu <strong>alias familiar</strong> y añade <strong>Reglas de auto-categorización</strong> (ej. <code>MERCADONA → Supermercado</code>).</p>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wand-magic-sparkles text-indigo-500 mr-1.5"></i>4. Ajustes, Tipos de Meta y Reglas</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li><strong>Variable (Absorbe):</strong> ej. Supermercado. Si sobran 30 € este mes, el próximo auto-asignar solo añade lo que falte para llegar a la meta.</li>
+                                        <li><strong>Fijo (No absorbe):</strong> ej. Alquiler o Internet. Cada mes asigna la cuota fija completa.</li>
+                                        <li><strong>Acumulativo / Objetivo con fecha:</strong> ej. Seguro anual o Vacaciones. Va sumando mes a mes y calcula cuánto aportar según los meses restantes.</li>
+                                        <li><strong>Alias familiar y Reglas:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) que funcionan sin distinguir mayúsculas ni tildes.</li>
+                                    </ul>
                                 </div>
-                                <div class="bg-white border rounded-xl p-4 space-y-1.5 md:col-span-2">
-                                    <h4 class="font-bold text-gray-800">5. Base de Datos y CSV Inteligente</h4>
-                                    <p class="text-gray-600">Sube o pega un extracto CSV y usa <strong>Previsualizar y deduplicar</strong>: la app detecta duplicados automáticamente, aplica tus reglas y guarda una <strong>copia previa local</strong> antes de importar para que puedas revertir en un clic.</p>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-line text-emerald-600 mr-1.5"></i>5. Informes y Gráficos</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>Filtra por <strong>Última revisión</strong>, <strong>30 días</strong>, <strong>90 días</strong>, <strong>Año actual</strong>, <strong>Todo</strong> o un rango manual de fechas.</li>
+                                        <li>Compara <strong>Ingresos vs. Gastos vs. Ahorro</strong>, el reparto por <strong>Categoría o Grupo</strong>, el <strong>Patrimonio Neto</strong> histórico y el <strong>Ritmo de Variables</strong> del mes.</li>
+                                        <li>Las etiquetas <strong>▲ +X% vs media</strong> señalan categorías cuyo ritmo mensual normalizado supera en más de un 25% su media de los últimos 6 meses.</li>
+                                        <li>Exporta los datos filtrados a <strong>CSV</strong> (listo para Excel) o pulsa <strong>Imprimir / PDF</strong> para obtener un informe limpio sin barras ni botones.</li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>6. Base de Datos y CSV Inteligente</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li>Sube un archivo <code>.csv</code> o pega el texto del banco (admite <code>;</code>, tabulador o <code>,</code>, importes como <code>1.234,56</code> y columnas separadas <em>Cargo/Abono</em>).</li>
+                                        <li>En la <strong>previsualización</strong>, las filas repetidas aparecen en ámbar y <strong>desmarcadas automáticamente</strong> para evitar duplicados. Puedes corregir categorías antes de confirmar.</li>
+                                        <li>Antes de cada importación masiva se guarda una <strong>copia previa local cifrada</strong> por si necesitas deshacer con un clic. También tienes el <strong>Historial de Revisiones</strong> y copia de seguridad en JSON.</li>
+                                    </ul>
                                 </div>
                             </div>
                         </div>`;
                 } else {
                     content = `
                         <div class="space-y-4 text-sm">
-                            <div class="bg-amber-50 border border-amber-200 rounded-xl p-4">
-                                <div class="font-bold text-amber-900 mb-1"><i class="fa-solid fa-calendar-check mr-1.5"></i>Cadencia recomendada: semanal, pero flexible</div>
-                                <p class="text-amber-900/80">Puedes revisar cada 4, 7 o 15 días sin romper nada. El asistente calcula los ritmos diarios y semanales equivalentes sobre las fechas reales de cada movimiento.</p>
+                            <div class="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1">
+                                <div class="font-bold text-amber-900"><i class="fa-solid fa-calendar-check mr-1.5"></i>Cadencia recomendada: semanal, pero totalmente flexible</div>
+                                <p class="text-amber-900/85">No pasa nada si una semana no podéis revisar y la siguiente revisáis tras 12 días. Todos los cálculos (ritmo de gasto diario <code>€/día</code>, semanal equivalente <code>€/sem</code>, detección de anomalías y resumen de revisión) se normalizan sobre las <strong>fechas reales de los movimientos</strong> y el tiempo real transcurrido.</p>
                             </div>
                             <div class="bg-white border rounded-xl p-4 space-y-2">
-                                <h4 class="font-bold text-gray-800">Checklist rápido de revisión (5–10 min)</h4>
-                                <ol class="list-decimal pl-5 space-y-1.5 text-gray-600">
-                                    <li>En <strong>Base de Datos</strong>, importa el CSV de cada cuenta (los duplicados quedan desmarcados).</li>
-                                    <li>Pulsa <strong>Iniciar Revisión</strong> en la barra superior de Admin.</li>
-                                    <li>Categoriza los movimientos pendientes y marca <em>Regla</em> para no repetirlo la próxima vez.</li>
-                                    <li>Compara el saldo de cada cuenta con el banco y cierra la revisión para guardar el resumen histórico.</li>
+                                <h4 class="font-bold text-gray-800">Checklist rápido de revisión familiar (5–10 minutos)</h4>
+                                <ol class="list-decimal pl-5 space-y-2 text-gray-600">
+                                    <li><strong>Importa extractos (Base de Datos):</strong> selecciona la cuenta, carga o pega el CSV y confirma solo las filas nuevas (los duplicados ya vienen desmarcados).</li>
+                                    <li><strong>Pulsa «Iniciar Revisión» (barra Admin):</strong> te guía paso a paso mostrando cuántos días han pasado desde la última conciliación.</li>
+                                    <li><strong>Clasifica pendientes:</strong> asigna categoría a los movimientos sin clasificar y marca la casilla <em>Regla</em> en comercios habituales para ahorrar tiempo en futuras cargas.</li>
+                                    <li><strong>Cuadra saldos con el banco:</strong> introduce el saldo real de cada cuenta para comprobar si hay alguna diferencia (ideal: <em>✓ Cuadrado</em>) y marca los movimientos como conciliados.</li>
+                                    <li><strong>Guarda la revisión y revisa el presupuesto:</strong> se registra un resumen histórico (quién revisó, fechas y balance) y se actualiza el contador de <em>Última Conciliación</em> que ve toda la familia en Modo Visor.</li>
                                 </ol>
                             </div>
-                            <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                <h4 class="font-bold text-gray-800"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Privacidad y PIN maestro</h4>
-                                <p class="text-gray-600">Los datos se cifran en tu dispositivo con <strong>AES-GCM (256 bits)</strong> antes de enviarse a la nube. El PIN maestro nunca se almacena en el servidor ni en el navegador.</p>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-users text-indigo-500 mr-1.5"></i>Uso compartido entre miembros</h4>
+                                    <p class="text-gray-600">Cuando varios miembros usan la app, conviene pulsar el botón de <strong>sincronización (nube)</strong> antes de empezar a editar. Los guardados rápidos se agrupan automáticamente para evitar sobrescrituras entre cambios seguidos.</p>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Privacidad y PIN maestro</h4>
+                                    <p class="text-gray-600">Toda la base de datos se cifra en tu dispositivo con <strong>AES-GCM (256 bits)</strong> antes de subir a la nube. El PIN maestro nunca se guarda en el servidor: si alguien lo introduce mal, puede reintentar sin perder la copia local.</p>
+                                </div>
                             </div>
                         </div>`;
                 }
@@ -1987,6 +2067,469 @@
             switchModalSection: (section) => {
                 helpApp._section = section;
                 helpApp.openModal(section);
+            }
+        };
+
+        // --- ANALYTICS ENGINE (100% local, excluye transferencias internas) ---
+        const analytics = {
+            getPresetRange: (preset, todayStr = getTodayLocalISO()) => {
+                const today = parseLocalDate(todayStr) || new Date();
+                const fmt = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+                if (preset === '30d') {
+                    const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+                    return { from: fmt(from), to: fmt(today), label: 'Últimos 30 días' };
+                }
+                if (preset === 'review') {
+                    const fromStr = store.data?.settings?.lastReconciled || fmt(new Date(today.getFullYear(), today.getMonth(), today.getDate() - 7));
+                    return { from: fromStr, to: fmt(today), label: 'Desde la última revisión' };
+                }
+                if (preset === '90d') {
+                    const from = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 89);
+                    return { from: fmt(from), to: fmt(today), label: 'Últimos 90 días' };
+                }
+                if (preset === 'ytd') {
+                    return { from: `${today.getFullYear()}-01-01`, to: fmt(today), label: `Año ${today.getFullYear()}` };
+                }
+                if (preset === 'all') {
+                    const dates = (store.data?.transactions || []).map(t => t.date).filter(Boolean).sort();
+                    const from = dates.length > 0 ? dates[0] : `${today.getFullYear()}-01-01`;
+                    return { from, to: fmt(today), label: 'Histórico completo' };
+                }
+                return { from: fmt(new Date(today.getFullYear(), today.getMonth(), 1)), to: fmt(today), label: 'Mes actual' };
+            },
+            getFilteredTransactions: (from, to) => {
+                return (store.data?.transactions || [])
+                    .filter(t => t.type !== 'transfer' && t.date && (!from || t.date >= from) && (!to || t.date <= to))
+                    .sort((a, b) => a.date.localeCompare(b.date));
+            },
+            getSummary: (from, to) => {
+                const txs = analytics.getFilteredTransactions(from, to);
+                let inflows = 0, outflows = 0;
+                for (const t of txs) {
+                    const amt = Number(t.amount) || 0;
+                    if (amt > 0) inflows += amt;
+                    else outflows += Math.abs(amt);
+                }
+                inflows = roundMoney(inflows);
+                outflows = roundMoney(outflows);
+                const net = roundMoney(inflows - outflows);
+                const savingsRate = inflows > 0 ? Math.round((net / inflows) * 100) : 0;
+                const dFrom = parseLocalDate(from) || new Date();
+                const dTo = parseLocalDate(to) || new Date();
+                const days = Math.max(1, Math.round(Math.abs(dTo - dFrom) / 86400000) + 1);
+                const dailySpend = roundMoney(outflows / days);
+                const weeklySpend = roundMoney(dailySpend * 7);
+                return { txs, inflows, outflows, net, savingsRate, days, dailySpend, weeklySpend };
+            },
+            getMonthlyCashflow: (from, to) => {
+                const txs = analytics.getFilteredTransactions(from, to);
+                const byMonth = {};
+                for (const t of txs) {
+                    const m = t.date.substring(0, 7);
+                    if (!byMonth[m]) byMonth[m] = { inflows: 0, outflows: 0 };
+                    const amt = Number(t.amount) || 0;
+                    if (amt > 0) byMonth[m].inflows += amt;
+                    else byMonth[m].outflows += Math.abs(amt);
+                }
+                const months = Object.keys(byMonth).sort();
+                return {
+                    months,
+                    inflows: months.map(m => roundMoney(byMonth[m].inflows)),
+                    outflows: months.map(m => roundMoney(byMonth[m].outflows)),
+                    net: months.map(m => roundMoney(byMonth[m].inflows - byMonth[m].outflows))
+                };
+            },
+            getSpendingBreakdown: (from, to, byGroup = false) => {
+                const idx = engine.getIndex();
+                const txs = analytics.getFilteredTransactions(from, to).filter(t => t.amount < 0);
+                const groupMap = {};
+                (store.data?.categoryGroups || []).forEach(g => { groupMap[g.id] = g.name; });
+
+                const totals = {};
+                let grandTotal = 0;
+                for (const t of txs) {
+                    const amt = Math.abs(Number(t.amount) || 0);
+                    grandTotal += amt;
+                    const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
+                    let key = 'uncat', label = 'Sin categoría';
+                    if (byGroup) {
+                        if (cat && groupMap[cat.groupId]) { key = cat.groupId; label = groupMap[cat.groupId]; }
+                    } else if (cat) {
+                        key = cat.id; label = cat.name;
+                    }
+                    if (!totals[key]) totals[key] = { key, label, amount: 0 };
+                    totals[key].amount += amt;
+                }
+
+                // Media mensual histórica (hasta últimos 6 meses con actividad) para detectar anomalías (>25%)
+                const allMonths = idx.sortedMonths.slice(-6);
+                const histAvgByKey = {};
+                if (allMonths.length > 0 && !byGroup) {
+                    for (const t of (store.data?.transactions || [])) {
+                        if (t.type === 'transfer' || t.amount >= 0) continue;
+                        const m = t.date?.substring(0, 7);
+                        if (!allMonths.includes(m)) continue;
+                        const key = t.categoryId && idx.categoryMap[t.categoryId] ? t.categoryId : 'uncat';
+                        histAvgByKey[key] = (histAvgByKey[key] || 0) + Math.abs(Number(t.amount) || 0);
+                    }
+                    Object.keys(histAvgByKey).forEach(k => { histAvgByKey[k] = roundMoney(histAvgByKey[k] / allMonths.length); });
+                }
+
+                // Normaliza el período actual a ritmo mensual (×30/días) para comparar justamente aunque no sea 1 mes exacto
+                const dFrom = parseLocalDate(from) || new Date();
+                const dTo = parseLocalDate(to) || new Date();
+                const days = Math.max(1, Math.round(Math.abs(dTo - dFrom) / 86400000) + 1);
+                const items = Object.values(totals)
+                    .map(it => {
+                        const amount = roundMoney(it.amount);
+                        const pct = grandTotal > 0 ? Math.round((amount / grandTotal) * 100) : 0;
+                        const histAvg = histAvgByKey[it.key] || 0;
+                        const monthlyEquiv = roundMoney((amount / days) * 30);
+                        const deltaPct = histAvg > 0 ? Math.round(((monthlyEquiv - histAvg) / histAvg) * 100) : 0;
+                        const isAnomaly = histAvg >= 20 && deltaPct >= 25;
+                        return { ...it, amount, pct, histAvg, monthlyEquiv, deltaPct, isAnomaly };
+                    })
+                    .sort((a, b) => b.amount - a.amount);
+
+                return { items, total: roundMoney(grandTotal) };
+            },
+            getNetWorthSeries: () => {
+                const data = store.data || { accounts: [], transactions: [] };
+                const accType = {};
+                (data.accounts || []).forEach(a => { accType[a.id] = a.type; });
+                const monthSet = new Set();
+                const deltasByMonth = {};
+                for (const t of (data.transactions || [])) {
+                    const m = t.date?.substring(0, 7);
+                    if (!m) continue;
+                    monthSet.add(m);
+                    if (!deltasByMonth[m]) deltasByMonth[m] = { liq: 0, debt: 0 };
+                    const isTransfer = t.type === 'transfer' && t.transferAccountId;
+                    if (isTransfer) {
+                        const mag = Math.abs(Number(t.amount) || 0);
+                        if (accType[t.accountId] === 'credit') deltasByMonth[m].debt -= mag;
+                        else deltasByMonth[m].liq -= mag;
+                        if (accType[t.transferAccountId] === 'credit') deltasByMonth[m].debt += mag;
+                        else deltasByMonth[m].liq += mag;
+                    } else {
+                        const amt = Number(t.amount) || 0;
+                        if (accType[t.accountId] === 'credit') deltasByMonth[m].debt += amt;
+                        else deltasByMonth[m].liq += amt;
+                    }
+                }
+                const months = Array.from(monthSet).sort();
+                let rLiq = 0, rDebt = 0;
+                const liquidity = [], debt = [], netWorth = [];
+                for (const m of months) {
+                    rLiq += deltasByMonth[m]?.liq || 0;
+                    rDebt += deltasByMonth[m]?.debt || 0;
+                    liquidity.push(roundMoney(rLiq));
+                    debt.push(roundMoney(rDebt));
+                    netWorth.push(roundMoney(rLiq + rDebt));
+                }
+                return { months, liquidity, debt, netWorth };
+            },
+            getMonthlyBurnRate: (monthStr, todayStr = getTodayLocalISO()) => {
+                const [y, m] = monthStr.split('-').map(Number);
+                const daysInMonth = new Date(y, m, 0).getDate();
+                const isCurrentMonth = todayStr.startsWith(monthStr);
+                const lastDay = isCurrentMonth ? Math.min(daysInMonth, parseInt(todayStr.split('-')[2], 10)) : daysInMonth;
+
+                const varCats = new Set((store.data?.categories || []).filter(c => c.type === 'variable').map(c => c.id));
+                const targetTotal = roundMoney((store.data?.categories || [])
+                    .filter(c => varCats.has(c.id))
+                    .reduce((s, c) => s + (Number(store.data?.allocations?.[monthStr]?.[c.id]) || Number(c.target) || 0), 0));
+
+                const dailySpend = new Array(daysInMonth + 1).fill(0);
+                for (const t of (store.data?.transactions || [])) {
+                    if (t.type === 'transfer' || t.amount >= 0) continue;
+                    if (!t.date?.startsWith(monthStr)) continue;
+                    if (varCats.size > 0 && t.categoryId && !varCats.has(t.categoryId)) continue;
+                    const day = parseInt(t.date.split('-')[2], 10);
+                    if (day >= 1 && day <= daysInMonth) dailySpend[day] += Math.abs(Number(t.amount) || 0);
+                }
+
+                const labels = [], actual = [], ideal = [];
+                let cum = 0;
+                for (let d = 1; d <= daysInMonth; d++) {
+                    labels.push(String(d));
+                    ideal.push(roundMoney((targetTotal / daysInMonth) * d));
+                    if (d <= lastDay) {
+                        cum += dailySpend[d];
+                        actual.push(roundMoney(cum));
+                    } else {
+                        actual.push(null);
+                    }
+                }
+                const spentSoFar = roundMoney(cum);
+                const pctSpent = targetTotal > 0 ? Math.round((spentSoFar / targetTotal) * 100) : 0;
+                const pctElapsed = Math.round((lastDay / daysInMonth) * 100);
+                return { labels, actual, ideal, targetTotal, spentSoFar, pctSpent, pctElapsed, daysInMonth, lastDay };
+            },
+            toCSV: (txs) => {
+                const idx = engine.getIndex();
+                const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+                const header = ['Fecha', 'Concepto', 'Categoria', 'Cuenta', 'Importe', 'Conciliado', 'Miembro'].join(';');
+                const rows = txs.map(t => [
+                    t.date,
+                    esc(t.payee),
+                    esc(t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : (t.amount > 0 ? 'Ingreso' : 'Sin categoria')),
+                    esc(idx.accountMap[t.accountId]?.name || ''),
+                    roundMoney(t.amount).toFixed(2).replace('.', ','),
+                    t.cleared ? 'Si' : 'No',
+                    esc(t.author || '')
+                ].join(';'));
+                return '\uFEFF' + [header, ...rows].join('\r\n');
+            }
+        };
+
+        // --- SUBMODULE: INFORMES Y GRÁFICOS (CHART.JS) ---
+        const reportsApp = {
+            _preset: '90d',
+            _from: '',
+            _to: '',
+            _byGroup: false,
+            _charts: [],
+            destroyCharts: () => {
+                reportsApp._charts.forEach(ch => { try { ch.destroy(); } catch {} });
+                reportsApp._charts = [];
+            },
+            setPreset: (preset) => {
+                reportsApp._preset = preset;
+                const r = analytics.getPresetRange(preset);
+                reportsApp._from = r.from;
+                reportsApp._to = r.to;
+                reportsApp.render();
+            },
+            setCustomRange: () => {
+                const f = document.getElementById('rep-from')?.value;
+                const t = document.getElementById('rep-to')?.value;
+                if (!f || !t || f > t) return ui.showToast('Rango de fechas inválido', 'error');
+                reportsApp._preset = 'custom';
+                reportsApp._from = f;
+                reportsApp._to = t;
+                reportsApp.render();
+            },
+            toggleBreakdown: (byGroup) => {
+                reportsApp._byGroup = byGroup;
+                reportsApp.render();
+            },
+            exportFilteredCSV: () => {
+                const txs = analytics.getFilteredTransactions(reportsApp._from, reportsApp._to);
+                if (txs.length === 0) return ui.showToast('No hay movimientos en el rango seleccionado', 'error');
+                const csv = analytics.toCSV(txs);
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `zerobudget_informe_${reportsApp._from}_${reportsApp._to}.csv`;
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+                ui.showToast(`${txs.length} movimientos exportados a CSV`, 'success');
+            },
+            render: () => {
+                reportsApp.destroyCharts();
+                if (!reportsApp._from || !reportsApp._to) {
+                    const r = analytics.getPresetRange(reportsApp._preset);
+                    reportsApp._from = r.from;
+                    reportsApp._to = r.to;
+                }
+                const { from, to } = reportsApp;
+                const summary = analytics.getSummary(from, to);
+                const cashflow = analytics.getMonthlyCashflow(from, to);
+                const breakdown = analytics.getSpendingBreakdown(from, to, reportsApp._byGroup);
+                const nw = analytics.getNetWorthSeries();
+                const currentMonth = store.data.settings.currentMonth;
+                const burn = analytics.getMonthlyBurnRate(currentMonth);
+
+                const presets = [
+                    ['review', 'Última revisión'],
+                    ['30d', '30 días'],
+                    ['90d', '90 días'],
+                    ['ytd', 'Año actual'],
+                    ['all', 'Todo']
+                ];
+                const presetBtns = presets.map(([id, label]) =>
+                    `<button onclick="reportsApp.setPreset('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${reportsApp._preset === id ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}">${label}</button>`
+                ).join('');
+
+                const topRows = breakdown.items.length === 0
+                    ? `<div class="text-xs text-gray-400 italic py-4 text-center">Sin gastos en el rango seleccionado.</div>`
+                    : breakdown.items.slice(0, 7).map(it => {
+                        const anomBadge = it.isAnomaly
+                            ? `<span class="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold" title="Ritmo mensual ${it.deltaPct}% por encima de la media">▲ +${it.deltaPct}% vs media</span>`
+                            : (it.histAvg > 0 && it.deltaPct <= -15 ? `<span class="ml-1.5 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-semibold">▼ ${it.deltaPct}%</span>` : '');
+                        return `<div class="flex items-center justify-between py-2 border-b border-gray-100 last:border-0 text-xs">
+                            <div class="min-w-0 pr-2">
+                                <div class="font-medium text-gray-800 truncate">${escapeHtml(it.label)}${anomBadge}</div>
+                                <div class="w-full bg-gray-100 rounded-full h-1.5 mt-1"><div class="bg-emerald-500 h-1.5 rounded-full" style="width:${Math.min(100, it.pct)}%"></div></div>
+                            </div>
+                            <div class="text-right shrink-0">
+                                <div class="font-bold text-gray-900">${formatCurrency(it.amount)}</div>
+                                <div class="text-[10px] text-gray-400">${it.pct}%</div>
+                            </div>
+                        </div>`;
+                    }).join('');
+
+                const anomaliesCount = breakdown.items.filter(i => i.isAnomaly).length;
+                const chartFallback = typeof Chart === 'undefined';
+
+                document.getElementById('main-content').innerHTML = `
+                    <div class="max-w-6xl mx-auto space-y-6 pb-20">
+                        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                            <div>
+                                <h2 class="text-xl font-bold text-gray-900">Informes y Análisis Familiar</h2>
+                                <p class="text-xs text-gray-500">Período: <strong>${formatDate(from)}</strong> → <strong>${formatDate(to)}</strong> (${summary.days} días · sin transferencias internas)</p>
+                            </div>
+                            <div class="flex flex-wrap gap-2 no-print">
+                                <button onclick="reportsApp.exportFilteredCSV()" class="px-3 py-1.5 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-xs font-semibold"><i class="fa-solid fa-file-csv mr-1"></i>Exportar CSV</button>
+                                <button onclick="window.print()" class="px-3 py-1.5 bg-gray-800 hover:bg-gray-900 text-white rounded-lg text-xs font-semibold"><i class="fa-solid fa-print mr-1"></i>Imprimir / PDF</button>
+                            </div>
+                        </div>
+
+                        <!-- Filtros -->
+                        <div class="bg-white rounded-xl shadow-sm border p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 no-print">
+                            <div class="flex flex-wrap gap-1.5">${presetBtns}</div>
+                            <div class="flex flex-wrap items-center gap-2 text-xs">
+                                <input type="date" id="rep-from" value="${from}" class="border rounded-lg px-2 py-1.5">
+                                <span class="text-gray-400">→</span>
+                                <input type="date" id="rep-to" value="${to}" class="border rounded-lg px-2 py-1.5">
+                                <button onclick="reportsApp.setCustomRange()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold">Aplicar</button>
+                            </div>
+                        </div>
+
+                        ${chartFallback ? `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-xl p-3 text-xs"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Chart.js no pudo cargarse (¿sin conexión?). Los KPIs y tablas siguen disponibles offline.</div>` : ''}
+
+                        <!-- KPIs -->
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 print-break-avoid">
+                            <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Ingresos</div>
+                                <div class="text-2xl font-bold text-emerald-600 mt-1">${formatCurrency(summary.inflows)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">${summary.txs.filter(t => t.amount > 0).length} abonos</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Gastos</div>
+                                <div class="text-2xl font-bold text-red-500 mt-1">${formatCurrency(summary.outflows)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">${summary.txs.filter(t => t.amount < 0).length} cargos</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Ahorro Neto</div>
+                                <div class="text-2xl font-bold ${summary.net >= 0 ? 'text-emerald-700' : 'text-red-600'} mt-1">${formatCurrency(summary.net)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Tasa ahorro: <strong>${summary.savingsRate}%</strong></div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4 print-card">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Ritmo de Gasto</div>
+                                <div class="text-2xl font-bold text-indigo-600 mt-1">${formatCurrency(summary.weeklySpend)}<span class="text-xs font-normal text-gray-500">/sem</span></div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">${formatCurrency(summary.dailySpend)}/día eq.</div>
+                            </div>
+                        </div>
+
+                        <!-- Fila 1 de gráficos -->
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div class="bg-white rounded-xl shadow-sm border p-5 print-break-avoid print-card">
+                                <h3 class="text-sm font-bold text-gray-800 mb-3">Ingresos vs. Gastos vs. Ahorro Mensual</h3>
+                                <div class="h-64 relative"><canvas id="chart-cashflow"></canvas></div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-5 print-break-avoid print-card">
+                                <div class="flex items-center justify-between mb-3">
+                                    <h3 class="text-sm font-bold text-gray-800">Distribución de Gastos ${anomaliesCount > 0 ? `<span class="ml-1 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded">${anomaliesCount} alerta${anomaliesCount > 1 ? 's' : ''}</span>` : ''}</h3>
+                                    <div class="inline-flex bg-gray-100 rounded-lg p-0.5 text-[11px] no-print">
+                                        <button onclick="reportsApp.toggleBreakdown(false)" class="px-2 py-0.5 rounded ${!reportsApp._byGroup ? 'bg-white shadow-sm font-semibold text-gray-800' : 'text-gray-500'}">Categoría</button>
+                                        <button onclick="reportsApp.toggleBreakdown(true)" class="px-2 py-0.5 rounded ${reportsApp._byGroup ? 'bg-white shadow-sm font-semibold text-gray-800' : 'text-gray-500'}">Grupo</button>
+                                    </div>
+                                </div>
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                                    <div class="h-52 relative"><canvas id="chart-donut"></canvas></div>
+                                    <div class="max-h-52 overflow-y-auto pr-1">${topRows}</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Fila 2 de gráficos -->
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                            <div class="bg-white rounded-xl shadow-sm border p-5 print-break-avoid print-card">
+                                <h3 class="text-sm font-bold text-gray-800 mb-3">Evolución del Patrimonio Neto</h3>
+                                <div class="h-64 relative"><canvas id="chart-networth"></canvas></div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-5 print-break-avoid print-card">
+                                <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                                    <h3 class="text-sm font-bold text-gray-800">Ritmo de Variables (${currentMonth})</h3>
+                                    <span class="text-[11px] ${burn.pctSpent > burn.pctElapsed + 10 ? 'text-amber-700 bg-amber-50' : 'text-emerald-700 bg-emerald-50'} px-2 py-0.5 rounded-full font-semibold">
+                                        ${burn.pctSpent}% gastado · ${burn.pctElapsed}% mes
+                                    </span>
+                                </div>
+                                <div class="h-64 relative"><canvas id="chart-burn"></canvas></div>
+                            </div>
+                        </div>
+                    </div>`;
+
+                if (chartFallback) return;
+
+                const palette = ['#10B981', '#6366F1', '#F59E0B', '#EF4444', '#0EA5E9', '#8B5CF6', '#EC4899', '#14B8A6', '#64748B'];
+
+                // 1. Cashflow
+                const cfCtx = document.getElementById('chart-cashflow');
+                if (cfCtx && cashflow.months.length > 0) {
+                    reportsApp._charts.push(new Chart(cfCtx, {
+                        type: 'bar',
+                        data: {
+                            labels: cashflow.months,
+                            datasets: [
+                                { label: 'Ingresos', data: cashflow.inflows, backgroundColor: '#10B981', borderRadius: 4 },
+                                { label: 'Gastos', data: cashflow.outflows, backgroundColor: '#EF4444', borderRadius: 4 },
+                                { label: 'Ahorro neto', data: cashflow.net, type: 'line', borderColor: '#4F46E5', backgroundColor: '#4F46E5', tension: 0.25, borderWidth: 2, pointRadius: 3 }
+                            ]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { y: { beginAtZero: true } } }
+                    }));
+                }
+
+                // 2. Donut
+                const dnCtx = document.getElementById('chart-donut');
+                if (dnCtx && breakdown.items.length > 0) {
+                    const top = breakdown.items.slice(0, 7);
+                    const rest = roundMoney(breakdown.items.slice(7).reduce((s, x) => s + x.amount, 0));
+                    const labels = top.map(x => x.label).concat(rest > 0 ? ['Otros'] : []);
+                    const values = top.map(x => x.amount).concat(rest > 0 ? [rest] : []);
+                    reportsApp._charts.push(new Chart(dnCtx, {
+                        type: 'doughnut',
+                        data: { labels, datasets: [{ data: values, backgroundColor: palette, borderWidth: 1 }] },
+                        options: { responsive: true, maintainAspectRatio: false, cutout: '62%', plugins: { legend: { display: false } } }
+                    }));
+                }
+
+                // 3. Net Worth
+                const nwCtx = document.getElementById('chart-networth');
+                if (nwCtx && nw.months.length > 0) {
+                    reportsApp._charts.push(new Chart(nwCtx, {
+                        type: 'line',
+                        data: {
+                            labels: nw.months,
+                            datasets: [
+                                { label: 'Patrimonio Neto', data: nw.netWorth, borderColor: '#10B981', backgroundColor: 'rgba(16,185,129,0.1)', fill: true, tension: 0.25, borderWidth: 2.5 },
+                                { label: 'Liquidez', data: nw.liquidity, borderColor: '#0EA5E9', borderDash: [4, 4], tension: 0.25, borderWidth: 1.5, pointRadius: 2 },
+                                { label: 'Deuda', data: nw.debt, borderColor: '#EF4444', borderDash: [4, 4], tension: 0.25, borderWidth: 1.5, pointRadius: 2 }
+                            ]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } } }
+                    }));
+                }
+
+                // 4. Burn-Rate
+                const brCtx = document.getElementById('chart-burn');
+                if (brCtx) {
+                    reportsApp._charts.push(new Chart(brCtx, {
+                        type: 'line',
+                        data: {
+                            labels: burn.labels,
+                            datasets: [
+                                { label: 'Gasto real acumulado', data: burn.actual, borderColor: '#4F46E5', backgroundColor: 'rgba(79,70,229,0.08)', fill: true, tension: 0.15, borderWidth: 2.5, pointRadius: 1.5 },
+                                { label: 'Ritmo ideal', data: burn.ideal, borderColor: '#9CA3AF', borderDash: [5, 5], tension: 0, borderWidth: 1.5, pointRadius: 0 }
+                            ]
+                        },
+                        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }, scales: { y: { beginAtZero: true } } }
+                    }));
+                }
             }
         };
 
