@@ -22,6 +22,10 @@
         .toggle-checkbox { left: 0; z-index: 1; border-color: #e5e7eb; transition: transform 0.3s ease-in-out, border-color 0.3s ease-in-out; }
         .toggle-label { width: 3rem; height: 1.5rem; background-color: #e5e7eb; border-radius: 9999px; transition: background-color 0.3s ease-in-out; }
 
+        /* Modo privacidad: difumina gráficos cuando los saldos están ocultos */
+        body.hide-balances canvas { filter: blur(6px); pointer-events: none; transition: filter 0.2s ease; }
+        body.hide-balances .privacy-mask { filter: blur(5px); user-select: none; }
+
         /* Impresión / PDF limpio para Informes */
         @media print {
             body { height: auto !important; overflow: visible !important; background: #ffffff !important; }
@@ -42,17 +46,21 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.1</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.2</span>
                 </h1>
             </div>
             
-            <div id="nav-month-selector" class="hidden items-center gap-4">
-                <button onclick="app.prevMonth()" class="p-2 hover:bg-gray-100 rounded-full"><i class="fa-solid fa-chevron-left"></i></button>
-                <span id="current-month-display" class="font-semibold text-lg w-32 text-center">...</span>
-                <button onclick="app.nextMonth()" class="p-2 hover:bg-gray-100 rounded-full"><i class="fa-solid fa-chevron-right"></i></button>
+            <div id="nav-month-selector" class="hidden items-center gap-2 sm:gap-4">
+                <button onclick="app.prevMonth()" class="p-2 hover:bg-gray-100 rounded-full" title="Mes anterior"><i class="fa-solid fa-chevron-left"></i></button>
+                <span id="current-month-display" class="font-semibold text-sm sm:text-lg w-24 sm:w-32 text-center">...</span>
+                <button onclick="app.nextMonth()" class="p-2 hover:bg-gray-100 rounded-full" title="Mes siguiente"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
 
-            <div class="flex items-center gap-2 sm:gap-3">
+            <div class="flex items-center gap-1 sm:gap-2">
+                <!-- Botón de Ocultar / Mostrar Saldos -->
+                <button onclick="privacyMode.toggle()" id="btn-toggle-privacy" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ocultar saldos">
+                    <i class="fa-solid fa-eye text-lg"></i>
+                </button>
                 <!-- Botón de Ayuda (siempre accesible en Usuario y Admin) -->
                 <button onclick="helpApp.openModal()" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ayuda (Usuario y Admin)">
                     <i class="fa-solid fa-circle-question text-lg"></i>
@@ -120,7 +128,28 @@
 
         // --- UTILS & FORMATTING ---
         const CURRENCY_FORMATTER = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
-        const formatCurrency = (amount) => CURRENCY_FORMATTER.format(roundMoney(amount));
+        const privacyMode = {
+            _hidden: (() => { try { return localStorage.getItem('zb_hide_balances') === '1'; } catch { return false; } })(),
+            isHidden: () => privacyMode._hidden,
+            applyUI: () => {
+                if (typeof document !== 'undefined' && document.body && document.body.classList) {
+                    document.body.classList.toggle('hide-balances', privacyMode._hidden);
+                }
+                const btn = typeof document !== 'undefined' ? document.getElementById('btn-toggle-privacy') : null;
+                if (btn) {
+                    btn.title = privacyMode._hidden ? 'Mostrar saldos' : 'Ocultar saldos';
+                    btn.innerHTML = `<i class="fa-solid ${privacyMode._hidden ? 'fa-eye-slash text-amber-600' : 'fa-eye'} text-lg"></i>`;
+                }
+            },
+            toggle: () => {
+                privacyMode._hidden = !privacyMode._hidden;
+                try { localStorage.setItem('zb_hide_balances', privacyMode._hidden ? '1' : '0'); } catch {}
+                privacyMode.applyUI();
+                if (typeof app !== 'undefined' && store.data) app.render();
+            },
+            maskRatio: (spent, funding) => privacyMode._hidden ? '••• / •••' : `${Math.round(spent)} / ${Math.round(funding)}`
+        };
+        const formatCurrency = (amount) => privacyMode.isHidden() ? '•••• €' : CURRENCY_FORMATTER.format(roundMoney(amount));
         const roundMoney = (val) => {
             const num = Number(val) || 0;
             const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
@@ -754,8 +783,8 @@
             },
             toggleMode: () => { store.data.settings.isAdmin = document.getElementById('mode-toggle').checked; store.save(); app.render(); },
             setTab: (tabId) => { store.data.settings.activeTab = tabId; store.save(); app.render(); },
-            prevMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1] - 2, 1)); store.save(); app.render(); },
-            nextMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1], 1)); store.save(); app.render(); },
+            prevMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1] - 2, 1)); if (store.data.settings.isAdmin) store.save(); app.render(); },
+            nextMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1], 1)); if (store.data.settings.isAdmin) store.save(); app.render(); },
             
             // --- MODAL DE MOVIMIENTOS POR CUENTA EN VISOR ---
             viewAccountTxs: (accountId) => {
@@ -806,6 +835,14 @@
             
             _userTab: 'overview',
             setUserTab: (tabId) => { app._userTab = tabId; app.render(); },
+            _getAccountsCollapsed: () => {
+                try { return localStorage.getItem('zb_user_accounts_collapsed') === '1'; } catch { return false; }
+            },
+            toggleUserAccounts: () => {
+                const next = !app._getAccountsCollapsed();
+                try { localStorage.setItem('zb_user_accounts_collapsed', next ? '1' : '0'); } catch {}
+                app.renderViewer();
+            },
             _getCollapsedGroups: () => {
                 try { return JSON.parse(localStorage.getItem('zb_user_collapsed_groups') || '[]'); } catch { return []; }
             },
@@ -830,12 +867,13 @@
 
             render: () => {
                 if(!store.data) return;
+                privacyMode.applyUI();
                 const isAdmin = store.data.settings.isAdmin;
                 const m = store.data.settings.currentMonth.split('-');
                 document.getElementById('current-month-display').innerText = `${['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][parseInt(m[1], 10)-1]} ${m[0]}`;
+                document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
                 
                 if (isAdmin) {
-                    document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
                     document.getElementById('admin-subnav').classList.remove('hidden');
                     document.getElementById('user-subnav')?.classList.add('hidden');
                     ['budget', 'transactions', 'reports', 'advisor', 'accounts', 'settings', 'data', 'help'].forEach(t => {
@@ -853,7 +891,6 @@
                     else if(store.data.settings.activeTab === 'data') app.renderAdminData();
                     else if(store.data.settings.activeTab === 'help') helpApp.renderTab();
                 } else {
-                    document.getElementById('nav-month-selector').classList.replace('flex', 'hidden');
                     document.getElementById('admin-subnav').classList.add('hidden');
                     document.getElementById('user-subnav')?.classList.remove('hidden');
                     ['overview', 'reports'].forEach(t => {
@@ -901,9 +938,10 @@
                         </div>
                     </div>`;
 
-                // 3. Cuentas y Saldos (ARRIBA antes del detalle por categoría)
+                // 3. Cuentas y Saldos (ARRIBA y compactable)
                 if (store.data.accounts.length > 0) {
                     const typeLabels = { checking: 'Corriente', saving: 'Ahorro', cash: 'Efectivo', credit: 'Tarjeta de Crédito' };
+                    const accCollapsed = app._getAccountsCollapsed();
                     let liq = 0, debt = 0;
                     store.data.accounts.forEach(a => {
                         const b = engine.getAccountBalance(a.id);
@@ -912,20 +950,9 @@
                     });
                     const patrimonioNeto = roundMoney(liq + debt);
 
-                    html += `<div class="space-y-3">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuentas y Saldos</h2>
-                            <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-                                <span class="text-gray-500">Liquidez: <strong class="text-emerald-600">${formatCurrency(liq)}</strong></span>
-                                ${debt !== 0 ? `<span class="text-gray-500">Deuda: <strong class="text-red-500">${formatCurrency(debt)}</strong></span>` : ''}
-                                <span class="text-gray-700 bg-gray-100 px-2 py-0.5 rounded-full">Patrimonio: <strong class="${patrimonioNeto >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</strong></span>
-                            </div>
-                        </div>
-                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">`;
-                    
-                    store.data.accounts.forEach(a => {
+                    const accCardsHtml = store.data.accounts.map(a => {
                         const b = engine.getAccountBalance(a.id); 
-                        html += `
+                        return `
                         <div onclick="app.viewAccountTxs('${a.id}')" class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex justify-between items-center cursor-pointer hover:border-emerald-300 transition-colors">
                             <div>
                                 <div class="font-medium text-gray-800">${escapeHtml(a.name)}</div>
@@ -936,8 +963,23 @@
                                 <span class="text-[10px] text-emerald-600 mt-0.5 flex items-center gap-1">Ver mvtos <i class="fa-solid fa-arrow-right"></i></span>
                             </div>
                         </div>`;
-                    });
-                    html += `</div></div>`;
+                    }).join('');
+
+                    html += `<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
+                        <button type="button" onclick="app.toggleUserAccounts()" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-4 py-3 ${accCollapsed ? '' : 'border-b border-gray-100'} flex flex-wrap items-center justify-between gap-2 transition-colors">
+                            <div class="flex items-center gap-2">
+                                <i class="fa-solid fa-chevron-${accCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i>
+                                <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuentas y Saldos</h2>
+                                <span class="text-[10px] text-gray-400 font-normal">(${store.data.accounts.length})</span>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
+                                <span class="text-gray-500">Liquidez: <strong class="text-emerald-600">${formatCurrency(liq)}</strong></span>
+                                ${debt !== 0 ? `<span class="text-gray-500">Deuda: <strong class="text-red-500">${formatCurrency(debt)}</strong></span>` : ''}
+                                <span class="text-gray-700 bg-white border border-gray-200 px-2 py-0.5 rounded-full">Patrimonio: <strong class="${patrimonioNeto >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</strong></span>
+                            </div>
+                        </button>
+                        ${accCollapsed ? '' : `<div class="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50/40">${accCardsHtml}</div>`}
+                    </div>`;
                 }
 
                 // 4. Categorías de gasto (compactables / desplegables)
@@ -972,7 +1014,7 @@
                             const conicBg = available < 0 
                                 ? 'conic-gradient(#ef4444 100%, #ef4444 0)' 
                                 : `conic-gradient(#ef4444 ${ratio}%, #10B981 ${ratio}% 100%)`;
-                            const textDisplay = `${Math.round(spent)} / ${Math.round(totalFunding)}`;
+                            const textDisplay = privacyMode.maskRatio(spent, totalFunding);
                             
                             let subtitleText = `Meta: ${formatCurrency(c.target || 0)}`;
                             if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
@@ -1015,7 +1057,7 @@
                                 </div>
                                 <div class="flex items-center gap-3 shrink-0">
                                     <div class="text-right leading-tight">
-                                        <div class="text-xs font-bold ${grpAvail < 0 ? 'text-red-600' : 'text-gray-800'}">${Math.round(grpSpent)} / ${Math.round(grpFunding)}</div>
+                                        <div class="text-xs font-bold ${grpAvail < 0 ? 'text-red-600' : 'text-gray-800'}">${privacyMode.maskRatio(grpSpent, grpFunding)}</div>
                                         <div class="text-[10px] ${grpAvail < 0 ? 'text-red-500 font-bold' : 'text-emerald-600'}">${formatCurrency(grpAvail)} disp.</div>
                                     </div>
                                     <div class="w-6 h-6 rounded-full flex items-center justify-center shrink-0" style="background: ${grpConic}">
@@ -2046,19 +2088,19 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos (arriba)</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos (arriba y compactable)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Muestra la <strong>Liquidez</strong>, la <strong>Deuda</strong> (si hay tarjetas) y el <strong>Patrimonio Neto</strong> justo antes del detalle de categorías.</li>
+                                        <li>Pulsa la cabecera de <strong>Cuentas y Saldos</strong> para <strong>compactarla o desplegarla</strong>; incluso compactada muestra la <strong>Liquidez</strong>, la <strong>Deuda</strong> (si hay tarjetas) y el <strong>Patrimonio Neto</strong>.</li>
                                         <li>Pulsa cualquier tarjeta de cuenta para abrir una lista con sus últimos movimientos, categoría y transferencias internas (<code>⇄</code>).</li>
-                                        <li><strong>Icono de la nube (arriba):</strong> descarga la última versión guardada por otro miembro de la familia.</li>
+                                        <li><strong>Navegación por meses:</strong> usa las flechas <code>&lt; / &gt;</code> de la barra superior para consultar meses anteriores o siguientes sin modificar el mes guardado en la nube.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-pie text-emerald-500 mr-1.5"></i>Categorías compactables y anillos</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-eye-slash text-amber-600 mr-1.5"></i>Privacidad, Categorías e Informes</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Pulsa la cabecera de cualquier grupo para <strong>compactarlo o desplegarlo</strong> (o usa <em>Compactar todo / Expandir todo</em>). Incluso compactado, el grupo muestra su total <code>gastado / financiado</code> y el disponible.</li>
-                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si el saldo es negativo).</li>
-                                        <li>Desde la pestaña superior <strong>Informes</strong> puedes ver los gráficos, filtros, exportar CSV o imprimir PDF en modo solo lectura.</li>
+                                        <li><strong>Ocultar saldos (icono del ojo arriba):</strong> oculta importes en <strong>todas las pantallas</strong> (<code>•••• €</code>) y difumina los gráficos. La preferencia se guarda solo en tu dispositivo.</li>
+                                        <li>Pulsa la cabecera de cualquier grupo para <strong>compactarlo o desplegarlo</strong> (o usa <em>Compactar todo / Expandir todo</em>). Incluso compactado muestra su total <code>gastado / financiado</code> y el disponible.</li>
+                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si es negativo). En la pestaña <strong>Informes</strong> puedes ver gráficos, filtros, exportar CSV o imprimir PDF en modo solo lectura.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -2172,7 +2214,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda</h2><p class="text-sm text-gray-500">Guía separada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.2</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -2180,7 +2222,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.2)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
