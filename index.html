@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.13</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.14</span>
                 </h1>
             </div>
             
@@ -1835,7 +1835,50 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' },
+            _txFilter: { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' },
+            _txCatMenuOpen: false,
+            _getSelectedCats: () => {
+                const f = app._txFilter;
+                if (Array.isArray(f.cats) && f.cats.length > 0) return f.cats;
+                if (f.cat) return [f.cat];
+                return [];
+            },
+            toggleTxCatMenu: (force = null) => {
+                app._txCatMenuOpen = force === null ? !app._txCatMenuOpen : !!force;
+                const menu = document.getElementById('tx-cat-multi-menu');
+                if (menu) menu.classList.toggle('hidden', !app._txCatMenuOpen);
+            },
+            toggleTxCat: (catVal) => {
+                const f = app._txFilter;
+                const set = new Set(app._getSelectedCats());
+                if (set.has(catVal)) set.delete(catVal);
+                else set.add(catVal);
+                f.cats = Array.from(set);
+                f.cat = '';
+                if (f.cats.length > 0 && !f.cats.every(c => c === '__uncat__')) f.uncatOnly = false;
+                app._txCatMenuOpen = true;
+                app.renderAdminTransactions();
+            },
+            toggleTxCatGroup: (groupId) => {
+                const f = app._txFilter;
+                const gCats = store.data.categories.filter(c => c.groupId === groupId).map(c => c.id);
+                if (!gCats.length) return;
+                const set = new Set(app._getSelectedCats());
+                const allSelected = gCats.every(id => set.has(id));
+                if (allSelected) gCats.forEach(id => set.delete(id));
+                else gCats.forEach(id => set.add(id));
+                f.cats = Array.from(set);
+                f.cat = '';
+                if (f.cats.length > 0) f.uncatOnly = false;
+                app._txCatMenuOpen = true;
+                app.renderAdminTransactions();
+            },
+            clearTxCats: (keepOpen = false) => {
+                app._txFilter.cats = [];
+                app._txFilter.cat = '';
+                app._txCatMenuOpen = !!keepOpen;
+                app.renderAdminTransactions();
+            },
             getTxActiveRange: () => {
                 const f = app._txFilter;
                 if (f.month === 'range' && f.from && f.to) return { from: f.from, to: f.to };
@@ -1945,13 +1988,14 @@
                     app._txFilter[key] = val;
                 }
                 if (key === 'cat' && val && val !== '__uncat__') app._txFilter.uncatOnly = false;
-                if (key === 'uncatOnly' && val) app._txFilter.cat = '';
+                if (key === 'uncatOnly' && val) { app._txFilter.cat = ''; app._txFilter.cats = []; }
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
             clearTxFilter: () => {
                 const nowM = getMonthString(new Date());
-                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' };
+                app._txFilter = { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' };
+                app._txCatMenuOpen = false;
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
@@ -2216,6 +2260,8 @@
                 const txFrom = activeRange.from, txTo = activeRange.to;
                 const activeMonthFilter = f.month === '__current__' ? currentM : (f.month === 'all' || f.month === 'range' ? '' : f.month);
 
+                const selectedCats = app._getSelectedCats();
+                const selectedCatSet = new Set(selectedCats);
                 const txs = allTxs.filter(t => {
                     const isTransfer = t.type === 'transfer' && t.transferAccountId;
                     if (f.acc && t.accountId !== f.acc && !(isTransfer && t.transferAccountId === f.acc)) return false;
@@ -2245,11 +2291,13 @@
                             if (!isNaN(y) && amt > y) return false;
                         }
                     }
-                    if (f.cat) {
-                        if (f.cat === '__transfer__') { if (!isTransfer) return false; }
-                        else if (f.cat === '__uncat__') { if (isTransfer || t.categoryId) return false; }
-                        else if (f.cat === '__income_unassigned__') { if (isTransfer || t.categoryId || !(Number(t.amount) > 0)) return false; }
-                        else if (isTransfer || t.categoryId !== f.cat) return false;
+                    if (selectedCatSet.size > 0) {
+                        let matchedCat = false;
+                        if (selectedCatSet.has('__transfer__') && isTransfer) matchedCat = true;
+                        else if (selectedCatSet.has('__uncat__') && !isTransfer && !t.categoryId) matchedCat = true;
+                        else if (selectedCatSet.has('__income_unassigned__') && !isTransfer && !t.categoryId && Number(t.amount) > 0) matchedCat = true;
+                        else if (!isTransfer && t.categoryId && selectedCatSet.has(t.categoryId)) matchedCat = true;
+                        if (!matchedCat) return false;
                     }
                     if (qNorm) {
                         const hay = engine.normalizePayee(`${t.payee} ${idx.accountMap[t.accountId]?.name || ''} ${t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : ''}`);
@@ -2267,17 +2315,98 @@
                 store.data.categories.forEach(c => catOpts += `<option value="${c.id}">${escapeHtml(c.name)}</option>`);
                 store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
                 const accFilterOpts = `<option value="">Todas las cuentas</option>` + store.data.accounts.map(a => `<option value="${a.id}" ${a.id === f.acc ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
-                const catFilterGroups = store.data.categoryGroups.map(g => {
+                const specialCatLabels = {
+                    '__uncat__': 'Sin categoría',
+                    '__income_unassigned__': 'Ingreso a asignar',
+                    '__transfer__': '⇄ Transferencia interna'
+                };
+                const getCatTokenLabel = (tok) => specialCatLabels[tok] || (idx.categoryMap[tok]?.name || 'Categoría');
+                let catBtnLabel = 'Todas las categorías';
+                if (selectedCats.length === 1) {
+                    catBtnLabel = getCatTokenLabel(selectedCats[0]);
+                } else if (selectedCats.length > 1) {
+                    const matchedFullGroups = store.data.categoryGroups.filter(g => {
+                        const gc = store.data.categories.filter(c => c.groupId === g.id);
+                        return gc.length > 0 && gc.every(c => selectedCatSet.has(c.id));
+                    });
+                    const coveredCount = matchedFullGroups.reduce((s, g) => s + store.data.categories.filter(c => c.groupId === g.id).length, 0);
+                    if (matchedFullGroups.length === 1 && coveredCount === selectedCats.length) {
+                        catBtnLabel = `${matchedFullGroups[0].name} (${selectedCats.length})`;
+                    } else {
+                        catBtnLabel = `${selectedCats.length} categorías`;
+                    }
+                }
+                const specialCatRows = Object.entries(specialCatLabels).map(([val, lbl]) => {
+                    const checked = selectedCatSet.has(val);
+                    return `<label class="flex items-center gap-2 px-2.5 py-1.5 rounded hover:bg-gray-100 cursor-pointer text-xs select-none ${checked ? 'bg-indigo-50/70 text-indigo-800 font-medium' : 'text-gray-700'}">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="app.toggleTxCat('${val}')" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span class="truncate">${escapeHtml(lbl)}</span>
+                    </label>`;
+                }).join('');
+                const catGroupIds = new Set(store.data.categoryGroups.map(g => g.id));
+                const catGroupMenuHtml = store.data.categoryGroups.map(g => {
                     const gCats = store.data.categories.filter(c => c.groupId === g.id);
                     if (!gCats.length) return '';
-                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}" ${c.id === f.cat ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
+                    const selInG = gCats.filter(c => selectedCatSet.has(c.id)).length;
+                    const allInG = selInG === gCats.length;
+                    const someInG = selInG > 0 && !allInG;
+                    return `<div class="pt-1.5 first:pt-0">
+                        <label class="flex items-center justify-between gap-2 px-2 py-1 rounded cursor-pointer select-none ${allInG ? 'bg-emerald-50 text-emerald-800' : (someInG ? 'bg-indigo-50/60 text-indigo-800' : 'bg-gray-50 text-gray-700 hover:bg-gray-100')}">
+                            <span class="flex items-center gap-2 min-w-0">
+                                <input type="checkbox" ${allInG ? 'checked' : ''} onchange="app.toggleTxCatGroup('${g.id}')" class="rounded text-emerald-600 focus:ring-emerald-500">
+                                <span class="text-[11px] font-bold uppercase tracking-wide truncate">${escapeHtml(g.name)}</span>
+                            </span>
+                            <span class="text-[10px] opacity-75 shrink-0">${selInG}/${gCats.length}</span>
+                        </label>
+                        <div class="pl-5 mt-0.5 space-y-0.5">
+                            ${gCats.map(c => {
+                                const checked = selectedCatSet.has(c.id);
+                                return `<label class="flex items-center gap-2 px-2 py-1 rounded hover:bg-gray-100 cursor-pointer text-xs select-none ${checked ? 'bg-indigo-50/70 text-indigo-800 font-medium' : 'text-gray-700'}">
+                                    <input type="checkbox" ${checked ? 'checked' : ''} onchange="app.toggleTxCat('${c.id}')" class="rounded text-indigo-600 focus:ring-indigo-500">
+                                    <span class="truncate">${escapeHtml(c.name)}</span>
+                                </label>`;
+                            }).join('')}
+                        </div>
+                    </div>`;
                 }).join('');
-                const catFilterOpts =
-                    `<option value="">Todas las categorías</option>` +
-                    `<option value="__uncat__" ${f.cat === '__uncat__' ? 'selected' : ''}>Sin categoría</option>` +
-                    `<option value="__income_unassigned__" ${f.cat === '__income_unassigned__' ? 'selected' : ''}>Ingreso a asignar</option>` +
-                    `<option value="__transfer__" ${f.cat === '__transfer__' ? 'selected' : ''}>⇄ Transferencia interna</option>` +
-                    catFilterGroups;
+                const orphanCatMenuHtml = store.data.categories.filter(c => !catGroupIds.has(c.groupId)).map(c => {
+                    const checked = selectedCatSet.has(c.id);
+                    return `<label class="flex items-center gap-2 px-2.5 py-1 rounded hover:bg-gray-100 cursor-pointer text-xs select-none ${checked ? 'bg-indigo-50/70 text-indigo-800 font-medium' : 'text-gray-700'}">
+                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="app.toggleTxCat('${c.id}')" class="rounded text-indigo-600 focus:ring-indigo-500">
+                        <span class="truncate">${escapeHtml(c.name)}</span>
+                    </label>`;
+                }).join('');
+                const catFilterMultiHtml = `
+                    <div id="tx-cat-multi-wrap" class="relative">
+                        <button type="button" onclick="app.toggleTxCatMenu()" class="flex items-center justify-between gap-2 border rounded-lg px-2.5 py-1.5 text-xs bg-white hover:bg-gray-50 max-w-[220px] min-w-[155px] ${selectedCats.length > 0 ? 'border-indigo-400 text-indigo-700 font-semibold bg-indigo-50/40' : 'text-gray-700'}" title="Filtrar por una o varias categorías o grupos completos">
+                            <span class="truncate">${escapeHtml(catBtnLabel)}</span>
+                            <i class="fa-solid fa-chevron-down text-[10px] text-gray-400 shrink-0"></i>
+                        </button>
+                        <div id="tx-cat-multi-menu" class="${app._txCatMenuOpen ? '' : 'hidden'} absolute left-0 top-full mt-1 z-40 w-72 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
+                            <div class="px-3 py-2 bg-gray-50 border-b flex items-center justify-between text-[11px]">
+                                <span class="font-semibold text-gray-600">Categorías y grupos</span>
+                                <div class="flex items-center gap-2">
+                                    ${selectedCats.length > 0 ? `<button type="button" onclick="app.clearTxCats(true)" class="text-indigo-600 hover:text-indigo-800 font-semibold">Limpiar</button>` : ''}
+                                    <button type="button" onclick="app.toggleTxCatMenu(false)" class="px-1.5 py-0.5 bg-gray-800 text-white rounded text-[10px] font-semibold">Listo</button>
+                                </div>
+                            </div>
+                            <div class="p-2 max-h-72 overflow-y-auto space-y-1">
+                                ${specialCatRows}
+                                <div class="border-t border-gray-100 my-1"></div>
+                                ${catGroupMenuHtml}
+                                ${orphanCatMenuHtml}
+                            </div>
+                            <div class="px-3 py-1.5 bg-gray-50 border-t text-[10px] text-gray-400">
+                                Pulsa un grupo para marcar/desmarcar todas sus categorías
+                            </div>
+                        </div>
+                    </div>`;
+                const selectedCatChipsHtml = selectedCats.length > 1 ? `
+                    <div class="flex flex-wrap items-center gap-1.5 px-1 text-[11px]">
+                        <span class="text-gray-400">Categorías:</span>
+                        ${selectedCats.map(tok => `<span class="inline-flex items-center gap-1 bg-indigo-50 text-indigo-700 border border-indigo-200 px-2 py-0.5 rounded-full font-medium">${escapeHtml(getCatTokenLabel(tok))}<button type="button" onclick="app.toggleTxCat('${tok}'); app.toggleTxCatMenu(false);" class="hover:text-indigo-900" title="Quitar">×</button></span>`).join('')}
+                        <button type="button" onclick="app.clearTxCats(false)" class="text-gray-500 hover:text-gray-800 underline ml-1">Quitar todas</button>
+                    </div>` : '';
                 const monthsList = Array.from(new Set(allTxs.map(t => t.date?.substring(0, 7)).filter(Boolean))).sort().reverse();
                 const monthFilterOpts =
                     `<option value="__current__" ${f.month === '__current__' ? 'selected' : ''}>Mes activo (${currentM})</option>` +
@@ -2401,7 +2530,7 @@
                         <div class="bg-white rounded-xl shadow-sm border p-3 flex flex-wrap items-center gap-2 text-xs">
                             <input type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." onchange="app.setTxFilter('q', this.value)" class="border rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-[140px]">
                             <select onchange="app.setTxFilter('acc', this.value)" class="border rounded-lg px-2 py-1.5 text-xs max-w-[180px]">${accFilterOpts}</select>
-                            <select onchange="app.setTxFilter('cat', this.value)" class="border rounded-lg px-2 py-1.5 text-xs max-w-[200px]">${catFilterOpts}</select>
+                            ${catFilterMultiHtml}
                             <select onchange="app.setTxFilter('month', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${monthFilterOpts}</select>
                             <div class="flex items-center gap-1">
                                 <select id="tx-amt-mode" onchange="app.setTxFilter('amtMode', this.value)" class="border rounded-lg px-2 py-1.5 text-xs bg-white" title="Filtrar por importe">
@@ -2421,9 +2550,10 @@
                             <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 cursor-pointer whitespace-nowrap">
                                 <input type="checkbox" ${f.uncatOnly ? 'checked' : ''} onchange="app.setTxFilter('uncatOnly', this.checked)"> Solo sin cat.
                             </label>
-                            ${(f.q || f.acc || f.cat || f.month !== '__current__' || f.uncatOnly || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                            ${(f.q || f.acc || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
                             <button onclick="app.applyRulesToExisting()" class="ml-auto px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
                         </div>
+                        ${selectedCatChipsHtml}
                         ${bulkBar}
                         <div class="flex flex-wrap items-center justify-between text-[11px] text-gray-500 px-1 gap-2">
                             <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos.</span>
@@ -2475,6 +2605,16 @@
                         from: txFrom,
                         to: txTo,
                         onCommit: (fIso, tIso) => app.applyTxRange(fIso, tIso, 'custom')
+                    });
+                }
+                if (!app._txCatClickBound) {
+                    app._txCatClickBound = true;
+                    document.addEventListener('click', (e) => {
+                        if (!app._txCatMenuOpen) return;
+                        const wrap = document.getElementById('tx-cat-multi-wrap');
+                        if (wrap && !wrap.contains(e.target)) {
+                            app.toggleTxCatMenu(false);
+                        }
                     });
                 }
             },
@@ -4329,7 +4469,7 @@
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Ahorro e Inversión vs. Transferencia:</strong> las transferencias internas no llevan categoría ni afectan a Informes. Si tu cuenta de ahorro está dada de alta en la app, regístralo como <em>⇄ Transferencia interna</em> y <strong>asigna</strong> ese importe al sobre <em>Ahorro e Inversión</em> en Presupuesto; si envías dinero a un bróker o plataforma externa no registrada, regístralo como movimiento normal negativo en esa categoría.</li>
-                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, categoría, <em>Solo sin categoría</em> o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
+                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable de categorías), <em>Solo sin categoría</em> o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
                                         <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría (<strong>agrupadas por grupo</strong>), cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
                                     </ul>
@@ -4422,7 +4562,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.13</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.14</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -4430,7 +4570,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.13)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.14)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -5053,10 +5193,12 @@
                 const ctx = reportsApp._drilldownCtx;
                 if (!ctx || !ctx.txFilterOverride) return;
                 ui.closeModal();
+                app._txCatMenuOpen = false;
                 app._txFilter = {
                     q: '',
                     acc: '',
                     cat: '',
+                    cats: [],
                     month: 'all',
                     from: '',
                     to: '',
