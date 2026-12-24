@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.14</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.15</span>
                 </h1>
             </div>
             
@@ -4497,7 +4497,7 @@
                                         <li>Usa la <strong>barra de periodo interactiva</strong> en <em>Informes</em> y <em>Transacciones</em>: presets (<em>Última revisión, 30d, 90d, Año actual, Todo</em>), atajos de <strong>Año, Trimestre (T1–T4) y Mes</strong>, fechas manuales y una <strong>barra temporal arrastrable</strong> (centro para mover, bordes para ampliar, rueda del ratón para zoom).</li>
                                         <li>En <em>Presupuesto</em> dispones de una <strong>barra mensual rápida</strong> (selector de año y botones <em>Ene–Dic</em> con indicador de actividad). La cabecera superior es contextual y solo muestra mes o rango donde aplica.</li>
                                         <li>Compara <strong>Ingresos vs. Gastos vs. Ahorro</strong>, el reparto por <strong>Categoría o Grupo</strong>, el <strong>Patrimonio Neto</strong> histórico y el <strong>Ritmo de Variables</strong> del mes. Las etiquetas <strong>▲ +X% vs media</strong> señalan categorías que superan en más de un 25% su media de los últimos 6 meses.</li>
-                                        <li><strong>Detalle (drill-down):</strong> pulsa un gráfico, KPI o categoría para inspeccionar sus movimientos y <strong>ordenarlos por importe, fecha, nombre, categoría o cuenta</strong> (ascendente/descendente desde los botones o las cabeceras de la tabla).</li>
+                                        <li><strong>Detalle (drill-down):</strong> pulsa un gráfico (las barras de <em>Ingresos</em> o <em>Gastos</em> filtran solo abonos o solo cargos), KPI o categoría para inspeccionar sus movimientos y <strong>ordenarlos por importe, fecha, nombre, categoría o cuenta</strong>. Al pulsar <strong>Ver en Transacciones</strong> se conservan las fechas exactas, el filtro de importe y las categorías/grupos seleccionados.</li>
                                         <li>Exporta los datos filtrados a <strong>CSV</strong> (listo para Excel) o pulsa <strong>Imprimir / PDF</strong> para obtener un informe limpio sin barras ni botones.</li>
                                     </ul>
                                 </div>
@@ -4562,7 +4562,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.14</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.15</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -4570,7 +4570,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.14)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.15)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -5193,8 +5193,9 @@
                 const ctx = reportsApp._drilldownCtx;
                 if (!ctx || !ctx.txFilterOverride) return;
                 ui.closeModal();
+                const ov = ctx.txFilterOverride;
                 app._txCatMenuOpen = false;
-                app._txFilter = {
+                const nextFilter = {
                     q: '',
                     acc: '',
                     cat: '',
@@ -5208,8 +5209,40 @@
                     amtMode: '',
                     amtMin: '',
                     amtMax: '',
-                    ...ctx.txFilterOverride
+                    ...ov
                 };
+                if (ov.from && ov.to) {
+                    const fullM = periodTimeline.getFullMonth(ov.from, ov.to);
+                    if (fullM) {
+                        store.data.settings.currentMonth = fullM;
+                        nextFilter.month = '__current__';
+                        nextFilter.from = '';
+                        nextFilter.to = '';
+                        nextFilter.preset = 'month';
+                        nextFilter.quickYear = fullM.slice(0, 4);
+                    } else {
+                        nextFilter.month = 'range';
+                        nextFilter.from = ov.from;
+                        nextFilter.to = ov.to;
+                        nextFilter.preset = 'custom';
+                        nextFilter.quickYear = ov.to.slice(0, 4);
+                    }
+                } else if (ov.month && /^\d{4}-\d{2}$/.test(ov.month)) {
+                    store.data.settings.currentMonth = ov.month;
+                    nextFilter.month = '__current__';
+                    nextFilter.from = '';
+                    nextFilter.to = '';
+                    nextFilter.preset = 'month';
+                    nextFilter.quickYear = ov.month.slice(0, 4);
+                }
+                if (Array.isArray(ov.cats) && ov.cats.length > 0) {
+                    nextFilter.cats = [...ov.cats];
+                    nextFilter.cat = '';
+                } else if (ov.cat) {
+                    nextFilter.cats = [ov.cat];
+                    nextFilter.cat = '';
+                }
+                app._txFilter = nextFilter;
                 if (!store.data.settings.isAdmin) {
                     store.data.settings.isAdmin = true;
                     const toggle = document.getElementById('mode-toggle');
@@ -5324,6 +5357,7 @@
                 let txs = [];
                 let txFilterOverride = null;
                 let metaBadges = '';
+                const baseRange = (from && to) ? { from, to } : { month: 'all' };
 
                 if (key === '__other__') {
                     const topSet = new Set(reportsApp._lastTopKeys);
@@ -5332,17 +5366,25 @@
                         const k = byGroup ? (cat?.groupId || 'uncat') : (cat ? cat.id : 'uncat');
                         return !topSet.has(k);
                     });
+                    const otherCatTokens = Array.from(new Set(txs.map(t => (t.categoryId && idx.categoryMap[t.categoryId]) ? t.categoryId : '__uncat__')));
+                    if (otherCatTokens.length > 0) {
+                        txFilterOverride = { ...baseRange, amtMode: 'neg', cats: otherCatTokens };
+                    }
                 } else if (key === 'uncat') {
                     txs = allExp.filter(t => !t.categoryId || !idx.categoryMap[t.categoryId]);
-                    txFilterOverride = { cat: '__uncat__', month: from && to && from.substring(0, 7) === to.substring(0, 7) ? from.substring(0, 7) : 'all' };
+                    txFilterOverride = { ...baseRange, amtMode: 'neg', cats: ['__uncat__'] };
                 } else if (byGroup) {
                     txs = allExp.filter(t => {
                         const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
                         return cat && cat.groupId === key;
                     });
+                    const grpCatIds = store.data.categories.filter(c => c.groupId === key).map(c => c.id);
+                    if (grpCatIds.length > 0) {
+                        txFilterOverride = { ...baseRange, amtMode: 'neg', cats: grpCatIds };
+                    }
                 } else {
                     txs = allExp.filter(t => t.categoryId === key);
-                    txFilterOverride = { cat: key, month: from && to && from.substring(0, 7) === to.substring(0, 7) ? from.substring(0, 7) : 'all' };
+                    txFilterOverride = { ...baseRange, amtMode: 'neg', cats: [key] };
                     const breakdown = analytics.getSpendingBreakdown(from, to, false);
                     const info = breakdown.items.find(i => i.key === key);
                     if (info && info.histAvg > 0) {
@@ -5362,26 +5404,38 @@
                     txFilterOverride
                 });
             },
-            drillMonth: (month) => {
+            drillMonth: (month, kind = 'all') => {
                 if (!month) return;
-                const txs = analytics.getFilteredTransactions(`${month}-01`, `${month}-31`);
+                const all = analytics.getFilteredTransactions(`${month}-01`, `${month}-31`);
+                const txs = kind === 'inflows' ? all.filter(t => t.amount > 0) : (kind === 'outflows' ? all.filter(t => t.amount < 0) : all);
+                const mRange = periodTimeline.monthRange(month);
+                const mLabel = periodTimeline.formatLabel(mRange.from, mRange.to);
+                const title = kind === 'inflows'
+                    ? `Ingresos de ${mLabel}`
+                    : (kind === 'outflows' ? `Gastos de ${mLabel}` : `Movimientos de ${mLabel}`);
+                const subtitle = kind === 'inflows'
+                    ? `Solo abonos (ingresos) de ${mLabel} (sin transferencias internas)`
+                    : (kind === 'outflows' ? `Solo cargos (gastos) de ${mLabel} (sin transferencias internas)` : `Todos los ingresos y gastos de ${mLabel} (sin transferencias internas)`);
+                const amtMode = kind === 'inflows' ? 'pos' : (kind === 'outflows' ? 'neg' : '');
                 reportsApp.openDrilldown({
-                    title: `Movimientos de ${month}`,
-                    subtitle: `Todos los ingresos y gastos del mes ${month} (sin transferencias internas)`,
+                    title,
+                    subtitle,
                     txs,
                     sortBy: 'date',
-                    txFilterOverride: { month }
+                    txFilterOverride: { from: mRange.from, to: mRange.to, amtMode }
                 });
             },
             drillType: (kind) => {
                 const { _from: from, _to: to } = reportsApp;
                 const all = analytics.getFilteredTransactions(from, to);
                 const txs = kind === 'inflows' ? all.filter(t => t.amount > 0) : all.filter(t => t.amount < 0);
+                const amtMode = kind === 'inflows' ? 'pos' : 'neg';
+                const baseRange = (from && to) ? { from, to } : { month: 'all' };
                 reportsApp.openDrilldown({
                     title: kind === 'inflows' ? 'Detalle de Ingresos' : 'Detalle de Gastos',
                     subtitle: `${kind === 'inflows' ? 'Abonos' : 'Cargos'} del ${formatDate(from)} al ${formatDate(to)} (sin transferencias internas)`,
                     txs,
-                    txFilterOverride: { month: from && to && from.substring(0, 7) === to.substring(0, 7) ? from.substring(0, 7) : 'all' }
+                    txFilterOverride: { ...baseRange, amtMode }
                 });
             },
             exportFilteredCSV: () => {
@@ -5597,7 +5651,13 @@
                             responsive: true,
                             maintainAspectRatio: false,
                             onHover: (evt, els) => { if (evt?.native?.target) evt.native.target.style.cursor = els.length ? 'pointer' : 'default'; },
-                            onClick: (_evt, els) => { if (els.length > 0) reportsApp.drillMonth(cashflow.months[els[0].index]); },
+                            onClick: (_evt, els) => {
+                                if (els.length > 0) {
+                                    const ds = els[0].datasetIndex;
+                                    const kind = ds === 0 ? 'inflows' : (ds === 1 ? 'outflows' : 'all');
+                                    reportsApp.drillMonth(cashflow.months[els[0].index], kind);
+                                }
+                            },
                             plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
                             scales: { y: { beginAtZero: true } }
                         }
