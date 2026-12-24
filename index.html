@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.9</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.10</span>
                 </h1>
             </div>
             
@@ -337,7 +337,9 @@
             _needsReupload: false,
             _saveVersion: 0,
             _lastEncryptedPayload: null,
+            _encryptPromise: null,
             _uploadPromise: null,
+            _lastUploadError: null,
             _revision: 0,
             _isDirty: () => {
                 if (store._needsReupload || store._isUploading || !!store._saveTimer) return true;
@@ -473,20 +475,31 @@
                     const pin = providedPin || APP_PIN;
                     if (!pin) return;
 
+                    // Esperar cualquier encriptación en curso antes de decidir si hay cambios pendientes
+                    if (store._encryptPromise) {
+                        await store._encryptPromise.catch(() => {});
+                    }
+
                     // Si hay cambios locales pendientes de subir o una subida en curso, primero intentamos subirlos
                     if (store.data && (store._saveTimer || store._needsReupload || store._isUploading)) {
                         clearTimeout(store._saveTimer);
                         store._saveTimer = null;
                         if (!silent) ui.showToast("Subiendo cambios locales pendientes...", "info");
                         if (store._uploadPromise) await store._uploadPromise;
-                        if (store._needsReupload) await store._flushCloudSave();
+                        let guard = 0;
+                        while (store._needsReupload && guard < 3) {
+                            guard++;
+                            await store._flushCloudSave();
+                            if (store._lastUploadError) break;
+                        }
                         if (!store._isDirty() && !store._needsReupload) {
                             if (!silent) ui.showToast("Cambios locales sincronizados con la nube", "success");
                             if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
                             return;
                         }
                         if (silent) return;
-                        ui.showToast("No se pudieron subir los cambios locales. Se conserva la versión local.", "error");
+                        const detail = store._lastUploadError ? ` (${store._lastUploadError})` : '';
+                        ui.showToast(`No se pudieron subir los cambios locales${detail}. Se conserva la versión local.`, "error");
                         if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-up text-amber-500 text-lg';
                         return;
                     }
@@ -494,9 +507,17 @@
                     if (!silent) ui.showToast("Descargando base de datos...", "info");
                     if (syncIcon) syncIcon.className = 'fa-solid fa-arrows-rotate fa-spin text-gray-400 text-lg';
                     
-                    const response = await fetch(GAS_URL, { cache: 'no-store' });
+                    const getUrl = `${GAS_URL}${GAS_URL.includes('?') ? '&' : '?'}_ts=${Date.now()}`;
+                    const response = await fetch(getUrl, { cache: 'no-store' });
                     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    const serverJsonResponse = await response.json(); 
+                    const rawGet = await response.text();
+                    let serverJsonResponse;
+                    try {
+                        serverJsonResponse = JSON.parse(rawGet);
+                    } catch {
+                        console.error('Respuesta no JSON de GAS en GET:', rawGet.slice(0, 300));
+                        throw new Error('Respuesta inválida del servidor GAS');
+                    }
                     const encryptedPayloadBase64 = serverJsonResponse.payload;
                     
                     if (encryptedPayloadBase64 && encryptedPayloadBase64.length > 10) {
@@ -511,7 +532,10 @@
                                 if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-up text-amber-500 text-lg';
                                 store._needsReupload = true;
                                 await store._flushCloudSave();
-                                if (!silent) ui.showToast("Cambios locales más recientes subidos a la nube", "success");
+                                if (!silent) {
+                                    if (!store._lastUploadError) ui.showToast("Cambios locales más recientes subidos a la nube", "success");
+                                    else ui.showToast(`No se pudo subir: ${store._lastUploadError}`, "error");
+                                }
                                 return;
                             }
                             if (localIsNewer && !silent) {
@@ -524,7 +548,8 @@
                                     store._needsReupload = true;
                                     store._setDirty(true);
                                     await store._flushCloudSave();
-                                    ui.showToast("Datos locales conservados y subidos a la nube", "success");
+                                    if (!store._lastUploadError) ui.showToast("Datos locales conservados y subidos a la nube", "success");
+                                    else ui.showToast(`Datos conservados en local. Error nube: ${store._lastUploadError}`, "error");
                                     return;
                                 }
                             } else if (localIsNewer && silent) {
@@ -540,6 +565,7 @@
                             store.touch();
                             store._lastEncryptedPayload = encryptedPayloadBase64;
                             store._needsReupload = false;
+                            store._lastUploadError = null;
                             store._setDirty(false);
                             try { localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64); } catch (qe) {
                                 console.warn('localStorage lleno al guardar copia sincronizada:', qe);
@@ -576,7 +602,8 @@
                         }
                     }
                 } catch (e) { 
-                    if (!silent) ui.showToast("Fallo de red al sincronizar", "error");
+                    console.error('Error en syncCloud:', e);
+                    if (!silent) ui.showToast(`Fallo al sincronizar: ${e.message || 'error de red'}`, "error");
                     if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
                 }
             },
@@ -587,9 +614,13 @@
                 store._saveVersion++;
                 store.touch();
                 store._setDirty(true);
+                store._needsReupload = true;
 
                 try {
-                    const encryptedPayloadBase64 = await cryptoEngine.encryptData(store.data, APP_PIN);
+                    const encPromise = cryptoEngine.encryptData(store.data, APP_PIN);
+                    store._encryptPromise = encPromise;
+                    const encryptedPayloadBase64 = await encPromise;
+                    if (store._encryptPromise === encPromise) store._encryptPromise = null;
                     store._lastEncryptedPayload = encryptedPayloadBase64;
                     try {
                         localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64);
@@ -598,12 +629,12 @@
                     }
                     
                     if (GAS_URL === 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') {
+                        store._needsReupload = false;
                         store._setDirty(false);
                         return;
                     }
 
                     // Debounce + cola serializada para evitar condiciones de carrera entre guardados rápidos
-                    store._needsReupload = true;
                     clearTimeout(store._saveTimer);
                     store._saveTimer = null;
                     if (options && options.immediate) {
@@ -615,11 +646,15 @@
                         }, 450);
                     }
                 } catch (e) {
+                    store._encryptPromise = null;
                     ui.showToast("Fallo crítico de encriptación al guardar.", "error");
                 }
             },
             _flushCloudSave: async () => {
                 if (!APP_PIN || !store.data) return;
+                if (store._encryptPromise) {
+                    await store._encryptPromise.catch(() => {});
+                }
                 if (store._isUploading) {
                     if (store._uploadPromise) await store._uploadPromise;
                     if (!store._needsReupload) return;
@@ -627,6 +662,7 @@
                 if (!store._needsReupload) return;
 
                 store._isUploading = true;
+                store._lastUploadError = null;
                 const uploadVersion = store._saveVersion;
                 store._needsReupload = false;
                 const syncIcon = document.querySelector('#btn-force-sync i');
@@ -635,6 +671,7 @@
                 const run = (async () => {
                     try {
                         const payload = store._lastEncryptedPayload || localStorage.getItem('zenbudget_data_enc') || await cryptoEngine.encryptData(store.data, APP_PIN);
+                        const kb = Math.round((payload.length / 1024) * 10) / 10;
                         const r = await fetch(GAS_URL, {
                             method: 'POST',
                             body: payload,
@@ -642,16 +679,25 @@
                             cache: 'no-store'
                         });
                         if (!r.ok) throw new Error(`HTTP ${r.status}`);
-                        const rawResp = await r.text().catch(() => '');
+                        const rawResp = (await r.text().catch(() => '')).trim();
                         if (rawResp) {
+                            if (rawResp.startsWith('<')) {
+                                console.error(`GAS devolvió HTML en POST (${kb} KB):`, rawResp.slice(0, 500));
+                                const sizeHint = payload.length > 48000 ? ` · posible límite de celda GAS (${kb} KB)` : '';
+                                throw new Error(`Respuesta HTML del servidor${sizeHint}`);
+                            }
                             try {
                                 const parsed = JSON.parse(rawResp);
-                                if (parsed && (parsed.ok === false || parsed.status === 'error' || parsed.error)) {
-                                    throw new Error(parsed.error || 'Error del servidor al guardar');
+                                if (parsed && (parsed.ok === false || parsed.success === false || parsed.status === 'error' || parsed.error)) {
+                                    throw new Error(parsed.error || parsed.message || 'Error del servidor al guardar');
                                 }
                             } catch (parseErr) {
-                                if (parseErr.message && parseErr.message !== 'Unexpected end of JSON input' && !(parseErr instanceof SyntaxError)) {
+                                if (!(parseErr instanceof SyntaxError)) {
                                     throw parseErr;
+                                }
+                                if (/exception|error|limit|maximum|exceeds|denied/i.test(rawResp)) {
+                                    console.error(`GAS devolvió texto de error en POST (${kb} KB):`, rawResp.slice(0, 300));
+                                    throw new Error(rawResp.slice(0, 80));
                                 }
                             }
                         }
@@ -660,6 +706,7 @@
                         } else {
                             store._needsReupload = true;
                         }
+                        store._lastUploadError = null;
                         if (syncIcon) {
                             syncIcon.className = 'fa-solid fa-cloud text-emerald-600 text-lg';
                             setTimeout(() => {
@@ -670,10 +717,11 @@
                         }
                     } catch (e) {
                         console.error('Error subiendo a la nube:', e);
+                        store._lastUploadError = e.message || 'error de red';
                         store._needsReupload = true;
                         store._setDirty(true);
                         if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
-                        ui.showToast("Error al subir a la nube. Guardado en local; reintentando...", "error");
+                        ui.showToast(`Error al subir a la nube (${store._lastUploadError}). Guardado en local.`, "error");
                     } finally {
                         store._isUploading = false;
                         store._uploadPromise = null;
@@ -1787,7 +1835,7 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false },
+            _txFilter: { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' },
             getTxActiveRange: () => {
                 const f = app._txFilter;
                 if (f.month === 'range' && f.from && f.to) return { from: f.from, to: f.to };
@@ -1903,7 +1951,7 @@
             },
             clearTxFilter: () => {
                 const nowM = getMonthString(new Date());
-                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false };
+                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' };
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
@@ -2171,6 +2219,26 @@
                         return false;
                     }
                     if (f.uncatOnly && (isTransfer || t.categoryId)) return false;
+                    if (f.amtMode) {
+                        const amt = Number(t.amount) || 0;
+                        const parseAmt = (s) => {
+                            if (s === '' || s === null || s === undefined) return NaN;
+                            return parseFloat(String(s).trim().replace(',', '.'));
+                        };
+                        const x = parseAmt(f.amtMin);
+                        const y = parseAmt(f.amtMax);
+                        if (f.amtMode === 'neg' && !(amt < 0)) return false;
+                        else if (f.amtMode === 'pos' && !(amt > 0)) return false;
+                        else if (f.amtMode === 'gt' && !isNaN(x) && !(amt > x)) return false;
+                        else if (f.amtMode === 'lt' && !isNaN(x) && !(amt < x)) return false;
+                        else if (f.amtMode === 'eq' && !isNaN(x) && !(Math.abs(amt - x) < 0.005)) return false;
+                        else if (f.amtMode === 'abs_gte' && !isNaN(x) && !(Math.abs(amt) >= Math.abs(x))) return false;
+                        else if (f.amtMode === 'abs_lte' && !isNaN(x) && !(Math.abs(amt) <= Math.abs(x))) return false;
+                        else if (f.amtMode === 'between') {
+                            if (!isNaN(x) && amt < x) return false;
+                            if (!isNaN(y) && amt > y) return false;
+                        }
+                    }
                     if (f.cat) {
                         if (f.cat === '__transfer__') { if (!isTransfer) return false; }
                         else if (f.cat === '__uncat__') { if (isTransfer || t.categoryId) return false; }
@@ -3884,7 +3952,7 @@
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
-                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em>), busca por concepto, cuenta o <em>Solo sin categoría</em>, y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
+                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, categoría, <em>Solo sin categoría</em> o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
                                         <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría, cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
                                     </ul>
@@ -3975,7 +4043,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.9</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.10</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -3983,7 +4051,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.9)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.10)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;

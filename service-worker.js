@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zerobudget-v0.5.9';
+const CACHE_NAME = 'zerobudget-v0.5.10';
 
 // Archivos estáticos a cachear para modo offline
 const ASSETS_TO_CACHE = [
@@ -35,7 +35,8 @@ self.addEventListener('fetch', (event) => {
   if (
     request.method !== 'GET' ||
     !request.url.startsWith('http') ||
-    request.url.includes('script.google.com')
+    request.url.includes('script.google.com') ||
+    request.url.includes('script.googleusercontent.com')
   ) {
     return;
   }
