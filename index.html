@@ -335,7 +335,20 @@
             _saveTimer: null,
             _isUploading: false,
             _needsReupload: false,
+            _saveVersion: 0,
+            _lastEncryptedPayload: null,
+            _uploadPromise: null,
             _revision: 0,
+            _isDirty: () => {
+                if (store._needsReupload || store._isUploading || !!store._saveTimer) return true;
+                try { return localStorage.getItem('zenbudget_dirty') === '1'; } catch { return false; }
+            },
+            _setDirty: (dirty) => {
+                try {
+                    if (dirty) localStorage.setItem('zenbudget_dirty', '1');
+                    else localStorage.removeItem('zenbudget_dirty');
+                } catch {}
+            },
             _undoStack: [],
             pushUndo: (label = 'última acción') => {
                 if (!store.data) return;
@@ -459,11 +472,29 @@
                 try {
                     const pin = providedPin || APP_PIN;
                     if (!pin) return;
+
+                    // Si hay cambios locales pendientes de subir o una subida en curso, primero intentamos subirlos
+                    if (store.data && (store._saveTimer || store._needsReupload || store._isUploading)) {
+                        clearTimeout(store._saveTimer);
+                        store._saveTimer = null;
+                        if (!silent) ui.showToast("Subiendo cambios locales pendientes...", "info");
+                        if (store._uploadPromise) await store._uploadPromise;
+                        if (store._needsReupload) await store._flushCloudSave();
+                        if (!store._isDirty() && !store._needsReupload) {
+                            if (!silent) ui.showToast("Cambios locales sincronizados con la nube", "success");
+                            if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
+                            return;
+                        }
+                        if (silent) return;
+                        ui.showToast("No se pudieron subir los cambios locales. Se conserva la versión local.", "error");
+                        if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-up text-amber-500 text-lg';
+                        return;
+                    }
                     
                     if (!silent) ui.showToast("Descargando base de datos...", "info");
                     if (syncIcon) syncIcon.className = 'fa-solid fa-arrows-rotate fa-spin text-gray-400 text-lg';
                     
-                    const response = await fetch(GAS_URL);
+                    const response = await fetch(GAS_URL, { cache: 'no-store' });
                     if (!response.ok) throw new Error(`HTTP ${response.status}`);
                     const serverJsonResponse = await response.json(); 
                     const encryptedPayloadBase64 = serverJsonResponse.payload;
@@ -471,10 +502,35 @@
                     if (encryptedPayloadBase64 && encryptedPayloadBase64.length > 10) {
                         try {
                             const cloudData = await cryptoEngine.decryptData(encryptedPayloadBase64, pin);
-                            // Protege frente a sobrescrituras si hay cambios locales más recientes pendientes de subir
                             const localTs = store.data?.settings?.lastModified || 0;
                             const cloudTs = cloudData?.settings?.lastModified || 0;
-                            if (silent && store._needsReupload && localTs > cloudTs) {
+                            const localIsNewer = !!store.data && localTs > cloudTs;
+
+                            // Protege frente a sobrescrituras tanto en sync automático como manual si local tiene cambios más recientes
+                            if (localIsNewer && store._isDirty()) {
+                                if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-up text-amber-500 text-lg';
+                                store._needsReupload = true;
+                                await store._flushCloudSave();
+                                if (!silent) ui.showToast("Cambios locales más recientes subidos a la nube", "success");
+                                return;
+                            }
+                            if (localIsNewer && !silent) {
+                                const keepLocal = confirm(
+                                    "Tu copia local tiene cambios más recientes que la nube.\n\n" +
+                                    "Pulsa Aceptar para CONSERVAR tus datos locales y subirlos a la nube.\n" +
+                                    "Pulsa Cancelar para descartar los datos locales y descargar los de la nube."
+                                );
+                                if (keepLocal) {
+                                    store._needsReupload = true;
+                                    store._setDirty(true);
+                                    await store._flushCloudSave();
+                                    ui.showToast("Datos locales conservados y subidos a la nube", "success");
+                                    return;
+                                }
+                            } else if (localIsNewer && silent) {
+                                // Si en sync silencioso local es más reciente, no pisamos con una versión antigua
+                                store._needsReupload = true;
+                                store._setDirty(true);
                                 if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-up text-amber-500 text-lg';
                                 store._flushCloudSave();
                                 return;
@@ -482,7 +538,12 @@
 
                             store.data = cloudData;
                             store.touch();
-                            localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64);
+                            store._lastEncryptedPayload = encryptedPayloadBase64;
+                            store._needsReupload = false;
+                            store._setDirty(false);
+                            try { localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64); } catch (qe) {
+                                console.warn('localStorage lleno al guardar copia sincronizada:', qe);
+                            }
                             
                             app.initPostData();
                             app.render();
@@ -504,9 +565,12 @@
                         if (!store.data) {
                             store.data = store.generateMockData();
                             store.touch();
-                            await store.save();
+                            await store.save({ immediate: true });
                             app.initPostData();
                             app.render();
+                        } else if (store._isDirty()) {
+                            store._needsReupload = true;
+                            await store._flushCloudSave();
                         }
                     }
                 } catch (e) { 
@@ -514,60 +578,114 @@
                     if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
                 }
             },
-            save: async () => {
+            save: async (options = {}) => {
                 if (!APP_PIN || !store.data) return;
                 if (!store.data.settings) store.data.settings = {};
                 store.data.settings.lastModified = Date.now();
+                store._saveVersion++;
                 store.touch();
+                store._setDirty(true);
 
                 try {
                     const encryptedPayloadBase64 = await cryptoEngine.encryptData(store.data, APP_PIN);
-                    localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64);
+                    store._lastEncryptedPayload = encryptedPayloadBase64;
+                    try {
+                        localStorage.setItem('zenbudget_data_enc', encryptedPayloadBase64);
+                    } catch (storageErr) {
+                        console.warn('No se pudo guardar en localStorage (¿cuota llena?), se subirá igualmente a la nube:', storageErr);
+                    }
                     
-                    if (GAS_URL === 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') return;
+                    if (GAS_URL === 'PEGA_AQUI_LA_URL_DEL_WEBAPP_DE_GAS') {
+                        store._setDirty(false);
+                        return;
+                    }
 
                     // Debounce + cola serializada para evitar condiciones de carrera entre guardados rápidos
                     store._needsReupload = true;
                     clearTimeout(store._saveTimer);
-                    store._saveTimer = setTimeout(() => store._flushCloudSave(), 450);
+                    store._saveTimer = null;
+                    if (options && options.immediate) {
+                        await store._flushCloudSave();
+                    } else {
+                        store._saveTimer = setTimeout(() => {
+                            store._saveTimer = null;
+                            store._flushCloudSave();
+                        }, 450);
+                    }
                 } catch (e) {
                     ui.showToast("Fallo crítico de encriptación al guardar.", "error");
                 }
             },
             _flushCloudSave: async () => {
-                if (store._isUploading || !store._needsReupload || !APP_PIN || !store.data) return;
+                if (!APP_PIN || !store.data) return;
+                if (store._isUploading) {
+                    if (store._uploadPromise) await store._uploadPromise;
+                    if (!store._needsReupload) return;
+                }
+                if (!store._needsReupload) return;
+
                 store._isUploading = true;
+                const uploadVersion = store._saveVersion;
                 store._needsReupload = false;
                 const syncIcon = document.querySelector('#btn-force-sync i');
                 if (syncIcon) syncIcon.className = 'fa-solid fa-arrows-rotate fa-spin text-gray-400 text-lg';
 
-                try {
-                    const payload = localStorage.getItem('zenbudget_data_enc') || await cryptoEngine.encryptData(store.data, APP_PIN);
-                    const r = await fetch(GAS_URL, {
-                        method: 'POST',
-                        body: payload,
-                        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
-                    });
-                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-                    if (syncIcon) {
-                        syncIcon.className = 'fa-solid fa-cloud text-emerald-600 text-lg';
-                        setTimeout(() => {
-                            if (!store._isUploading && !store._needsReupload && syncIcon) {
-                                syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
+                const run = (async () => {
+                    try {
+                        const payload = store._lastEncryptedPayload || localStorage.getItem('zenbudget_data_enc') || await cryptoEngine.encryptData(store.data, APP_PIN);
+                        const r = await fetch(GAS_URL, {
+                            method: 'POST',
+                            body: payload,
+                            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+                            cache: 'no-store'
+                        });
+                        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+                        const rawResp = await r.text().catch(() => '');
+                        if (rawResp) {
+                            try {
+                                const parsed = JSON.parse(rawResp);
+                                if (parsed && (parsed.ok === false || parsed.status === 'error' || parsed.error)) {
+                                    throw new Error(parsed.error || 'Error del servidor al guardar');
+                                }
+                            } catch (parseErr) {
+                                if (parseErr.message && parseErr.message !== 'Unexpected end of JSON input' && !(parseErr instanceof SyntaxError)) {
+                                    throw parseErr;
+                                }
                             }
-                        }, 1800);
+                        }
+                        if (store._saveVersion === uploadVersion && !store._needsReupload) {
+                            store._setDirty(false);
+                        } else {
+                            store._needsReupload = true;
+                        }
+                        if (syncIcon) {
+                            syncIcon.className = 'fa-solid fa-cloud text-emerald-600 text-lg';
+                            setTimeout(() => {
+                                if (!store._isUploading && !store._needsReupload && syncIcon) {
+                                    syncIcon.className = 'fa-solid fa-cloud-arrow-down text-emerald-600 text-lg';
+                                }
+                            }, 1800);
+                        }
+                    } catch (e) {
+                        console.error('Error subiendo a la nube:', e);
+                        store._needsReupload = true;
+                        store._setDirty(true);
+                        if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
+                        ui.showToast("Error al subir a la nube. Guardado en local; reintentando...", "error");
+                    } finally {
+                        store._isUploading = false;
+                        store._uploadPromise = null;
+                        if (store._needsReupload) {
+                            clearTimeout(store._saveTimer);
+                            store._saveTimer = setTimeout(() => {
+                                store._saveTimer = null;
+                                store._flushCloudSave();
+                            }, 3000);
+                        }
                     }
-                } catch (e) {
-                    store._needsReupload = true;
-                    if (syncIcon) syncIcon.className = 'fa-solid fa-cloud-arrow-down text-red-500 text-lg';
-                    ui.showToast("Sin conexión. Guardado en local.", "error");
-                } finally {
-                    store._isUploading = false;
-                    if (store._needsReupload) {
-                        clearTimeout(store._saveTimer);
-                        store._saveTimer = setTimeout(() => store._flushCloudSave(), 3000);
-                    }
-                }
+                })();
+                store._uploadPromise = run;
+                return run;
             },
             backupBeforeMassOp: async () => {
                 if (!APP_PIN || !store.data) return;
@@ -1116,6 +1234,115 @@
             setTab: (tabId) => { store.data.settings.activeTab = tabId; store.save(); app.render(); },
             prevMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1] - 2, 1)); app.render(); },
             nextMonth: () => { let p = store.data.settings.currentMonth.split('-'); store.data.settings.currentMonth = getMonthString(new Date(p[0], p[1], 1)); app.render(); },
+            _getHeaderMode: () => {
+                if (!store.data) return 'hidden';
+                const isAdmin = !!store.data.settings.isAdmin;
+                if (!isAdmin) return app._userTab === 'reports' ? 'reports' : 'month';
+                const tab = store.data.settings.activeTab;
+                if (tab === 'reports') return 'reports';
+                if (tab === 'transactions') return 'transactions';
+                if (tab === 'budget' || tab === 'advisor') return 'month';
+                return 'hidden';
+            },
+            prevPeriod: () => {
+                const mode = app._getHeaderMode();
+                if (mode === 'reports') return reportsApp.shiftRange(-1);
+                if (mode === 'transactions') {
+                    const f = app._txFilter;
+                    if (f.month === 'all') return;
+                    if (f.month === '__current__') return app.prevMonth();
+                    const p = f.month.split('-').map(Number);
+                    if (p.length === 2) { f.month = getMonthString(new Date(p[0], p[1] - 2, 1)); app.render(); }
+                    return;
+                }
+                if (mode === 'month') app.prevMonth();
+            },
+            nextPeriod: () => {
+                const mode = app._getHeaderMode();
+                if (mode === 'reports') return reportsApp.shiftRange(1);
+                if (mode === 'transactions') {
+                    const f = app._txFilter;
+                    if (f.month === 'all') return;
+                    if (f.month === '__current__') return app.nextMonth();
+                    const p = f.month.split('-').map(Number);
+                    if (p.length === 2) { f.month = getMonthString(new Date(p[0], p[1], 1)); app.render(); }
+                    return;
+                }
+                if (mode === 'month') app.nextMonth();
+            },
+            onHeaderPeriodClick: () => {
+                const mode = app._getHeaderMode();
+                if (mode === 'reports') {
+                    const bar = document.getElementById('rep-period-bar');
+                    if (bar) {
+                        bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        bar.classList.add('ring-2', 'ring-emerald-400');
+                        setTimeout(() => bar.classList.remove('ring-2', 'ring-emerald-400'), 1100);
+                    }
+                }
+            },
+            updateHeaderPeriodSelector: () => {
+                const wrap = document.getElementById('nav-month-selector');
+                const disp = document.getElementById('current-month-display');
+                const prevBtn = document.getElementById('nav-period-prev');
+                const nextBtn = document.getElementById('nav-period-next');
+                if (!wrap || !disp) return;
+                const mode = app._getHeaderMode();
+                if (mode === 'hidden') {
+                    wrap.classList.add('hidden');
+                    wrap.classList.remove('flex');
+                    return;
+                }
+                const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                const fmtMonth = (ym) => {
+                    const p = String(ym || '').split('-');
+                    return p.length === 2 ? `${monthNames[parseInt(p[1], 10) - 1] || p[1]} ${p[0]}` : ym;
+                };
+                wrap.classList.remove('hidden');
+                wrap.classList.add('flex');
+                if (prevBtn) prevBtn.disabled = false;
+                if (nextBtn) nextBtn.disabled = false;
+
+                if (mode === 'reports') {
+                    if (!reportsApp._from || !reportsApp._to) {
+                        const r = analytics.getPresetRange(reportsApp._preset);
+                        reportsApp._from = r.from;
+                        reportsApp._to = r.to;
+                    }
+                    disp.innerText = `${formatDate(reportsApp._from)} → ${formatDate(reportsApp._to)}`;
+                    disp.title = 'Rango activo en Informes (pulsa para ajustar)';
+                    disp.classList.remove('cursor-default', 'hover:bg-transparent');
+                    disp.classList.add('cursor-pointer', 'hover:bg-gray-100');
+                    if (prevBtn) prevBtn.title = 'Periodo anterior';
+                    if (nextBtn) nextBtn.title = 'Periodo siguiente';
+                    return;
+                }
+                if (mode === 'transactions') {
+                    const f = app._txFilter;
+                    disp.classList.add('cursor-default');
+                    disp.classList.remove('cursor-pointer');
+                    if (f.month === 'all') {
+                        disp.innerText = 'Todos los meses';
+                        disp.title = 'Mostrando todos los movimientos';
+                        if (prevBtn) { prevBtn.disabled = true; prevBtn.title = ''; }
+                        if (nextBtn) { nextBtn.disabled = true; nextBtn.title = ''; }
+                    } else {
+                        const ym = f.month === '__current__' ? store.data.settings.currentMonth : f.month;
+                        disp.innerText = fmtMonth(ym);
+                        disp.title = 'Mes filtrado en Transacciones';
+                        if (prevBtn) prevBtn.title = 'Mes anterior';
+                        if (nextBtn) nextBtn.title = 'Mes siguiente';
+                    }
+                    return;
+                }
+                // mode === 'month' (budget, user overview, advisor)
+                disp.innerText = fmtMonth(store.data.settings.currentMonth);
+                disp.title = store.data.settings.isAdmin && store.data.settings.activeTab === 'advisor' ? 'Mes de referencia de previsión' : 'Mes activo';
+                disp.classList.add('cursor-default');
+                disp.classList.remove('cursor-pointer');
+                if (prevBtn) prevBtn.title = 'Mes anterior';
+                if (nextBtn) nextBtn.title = 'Mes siguiente';
+            },
             
             // --- MODAL DE MOVIMIENTOS POR CUENTA EN VISOR ---
             viewAccountTxs: (accountId) => {
@@ -1201,9 +1428,7 @@
                 privacyMode.applyUI();
                 store.updateUndoUI();
                 const isAdmin = store.data.settings.isAdmin;
-                const m = store.data.settings.currentMonth.split('-');
-                document.getElementById('current-month-display').innerText = `${['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'][parseInt(m[1], 10)-1]} ${m[0]}`;
-                document.getElementById('nav-month-selector').classList.replace('hidden', 'flex');
+                app.updateHeaderPeriodSelector();
                 
                 if (isAdmin) {
                     document.getElementById('admin-subnav').classList.remove('hidden');
@@ -1523,10 +1748,12 @@
                 app._txFilter[key] = val;
                 if (key === 'cat' && val && val !== '__uncat__') app._txFilter.uncatOnly = false;
                 if (key === 'uncatOnly' && val) app._txFilter.cat = '';
+                app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
             clearTxFilter: () => {
                 app._txFilter = { q: '', acc: '', cat: '', month: '__current__', uncatOnly: false };
+                app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
             applyRulesToExisting: () => {
@@ -2052,7 +2279,9 @@
             },
             // --- ADMIN DATA ---
             renderAdminData: () => {
-                const accOpts = store.data.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('');
+                const accOpts = store.data.accounts.length > 0
+                    ? `<option value="" selected disabled>-- Selecciona una cuenta --</option>` + store.data.accounts.map(a => `<option value="${a.id}">${escapeHtml(a.name)}</option>`).join('')
+                    : '';
                 const hasPrev = store.hasPrevBackup();
                 const prevTs = hasPrev ? parseInt(localStorage.getItem('zenbudget_backup_prev_ts') || '0', 10) : 0;
                 const prevLabel = prevTs ? new Date(prevTs).toLocaleString('es-ES', { dateStyle: 'short', timeStyle: 'short' }) : '';
@@ -2368,7 +2597,16 @@
                 const text = customMap ? csvApp._rawText : (document.getElementById('csv-area')?.value || '');
                 if (!text.trim()) return ui.showToast("Pega texto o carga un archivo CSV primero", "error");
                 if (store.data.accounts.length === 0) return ui.showToast("Crea al menos una cuenta primero", "error");
-                const targetAcc = customMap ? csvApp._targetAcc : (document.getElementById('csv-acc')?.value || store.data.accounts[0].id);
+                const targetAcc = customMap ? csvApp._targetAcc : (document.getElementById('csv-acc')?.value || '');
+                if (!targetAcc) {
+                    const sel = document.getElementById('csv-acc');
+                    if (sel) {
+                        sel.focus();
+                        sel.classList.add('border-red-400', 'ring-2', 'ring-red-200');
+                        setTimeout(() => sel.classList.remove('border-red-400', 'ring-2', 'ring-red-200'), 2500);
+                    }
+                    return ui.showToast("Selecciona la cuenta destino primero", "error");
+                }
                 const meta = csvApp.detectMeta(text);
                 if (!meta) return ui.showToast("Formato CSV no reconocido", "error");
                 if (customMap) meta.map = { ...meta.map, ...customMap };
@@ -2482,9 +2720,12 @@
                 csvApp._pending = [];
                 csvApp._rawText = '';
                 ui.closeModal();
-                store.save();
                 app.render();
-                ui.showToast(`${chosen.length} transacciones importadas (copia previa guardada)`, "success");
+                ui.showToast(`${chosen.length} transacciones importadas (subiendo a la nube...)`, "info");
+                await store.save({ immediate: true });
+                if (!store._isDirty() && !store._needsReupload) {
+                    ui.showToast(`${chosen.length} transacciones importadas y sincronizadas`, "success");
+                }
             }
         };
 
@@ -3631,10 +3872,28 @@
             _preset: '90d',
             _from: '',
             _to: '',
+            _quickYear: '',
             _byGroup: false,
             _charts: [],
             _drilldownCtx: null,
             _lastTopKeys: [],
+            _isoToDay: (iso) => {
+                const p = String(iso || '').split('-').map(Number);
+                if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return Math.floor(Date.now() / 86400000);
+                return Math.floor(Date.UTC(p[0], p[1] - 1, p[2]) / 86400000);
+            },
+            _dayToIso: (day) => {
+                const d = new Date(day * 86400000);
+                return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+            },
+            _lastDayOfMonth: (year, month1) => new Date(Date.UTC(year, month1, 0)).getUTCDate(),
+            _getAvailableYears: () => {
+                const ys = new Set([new Date().getFullYear()]);
+                (store.data?.transactions || []).forEach(t => { if (t.date && t.date.length >= 4) ys.add(parseInt(t.date.slice(0, 4), 10)); });
+                if (reportsApp._from && reportsApp._from.length >= 4) ys.add(parseInt(reportsApp._from.slice(0, 4), 10));
+                if (reportsApp._to && reportsApp._to.length >= 4) ys.add(parseInt(reportsApp._to.slice(0, 4), 10));
+                return Array.from(ys).filter(n => !isNaN(n) && n > 1990).sort((a, b) => b - a);
+            },
             destroyCharts: () => {
                 reportsApp._charts.forEach(ch => { try { ch.destroy(); } catch {} });
                 reportsApp._charts = [];
@@ -3644,6 +3903,7 @@
                 const r = analytics.getPresetRange(preset);
                 reportsApp._from = r.from;
                 reportsApp._to = r.to;
+                reportsApp._quickYear = r.to.slice(0, 4);
                 reportsApp.render();
             },
             setCustomRange: () => {
@@ -3653,7 +3913,291 @@
                 reportsApp._preset = 'custom';
                 reportsApp._from = f;
                 reportsApp._to = t;
+                reportsApp._quickYear = t.slice(0, 4);
                 reportsApp.render();
+            },
+            setQuickYear: (yearStr) => {
+                const y = parseInt(yearStr, 10);
+                if (!y) return;
+                reportsApp._quickYear = String(y);
+                reportsApp._preset = 'year';
+                reportsApp._from = `${y}-01-01`;
+                reportsApp._to = `${y}-12-31`;
+                reportsApp.render();
+            },
+            setQuickQuarter: (q) => {
+                const y = parseInt(document.getElementById('rep-quick-year')?.value || reportsApp._quickYear || new Date().getFullYear(), 10);
+                const mStart = (q - 1) * 3 + 1;
+                const mEnd = mStart + 2;
+                reportsApp._quickYear = String(y);
+                reportsApp._preset = `q${q}`;
+                reportsApp._from = `${y}-${String(mStart).padStart(2, '0')}-01`;
+                reportsApp._to = `${y}-${String(mEnd).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(y, mEnd)).padStart(2, '0')}`;
+                reportsApp.render();
+            },
+            setQuickMonth: (monthStr) => {
+                if (!monthStr) return;
+                const y = parseInt(document.getElementById('rep-quick-year')?.value || reportsApp._quickYear || new Date().getFullYear(), 10);
+                const m = parseInt(monthStr, 10);
+                if (!m || m < 1 || m > 12) return;
+                reportsApp._quickYear = String(y);
+                reportsApp._preset = 'month';
+                reportsApp._from = `${y}-${String(m).padStart(2, '0')}-01`;
+                reportsApp._to = `${y}-${String(m).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(y, m)).padStart(2, '0')}`;
+                reportsApp.render();
+            },
+            shiftRange: (dir) => {
+                if (!reportsApp._from || !reportsApp._to) {
+                    const r = analytics.getPresetRange(reportsApp._preset);
+                    reportsApp._from = r.from;
+                    reportsApp._to = r.to;
+                }
+                const f = reportsApp._from, t = reportsApp._to;
+                const [fy, fm, fd] = f.split('-').map(Number);
+                const [ty, tm, td] = t.split('-').map(Number);
+                const isFullYear = fy === ty && fm === 1 && fd === 1 && tm === 12 && td === 31;
+                const isFullQuarter = fy === ty && fd === 1 && (fm - 1) % 3 === 0 && tm === fm + 2 && td === reportsApp._lastDayOfMonth(ty, tm);
+                const isFullMonth = fy === ty && fm === tm && fd === 1 && td === reportsApp._lastDayOfMonth(ty, tm);
+                if (isFullYear) {
+                    const ny = fy + dir;
+                    reportsApp._from = `${ny}-01-01`;
+                    reportsApp._to = `${ny}-12-31`;
+                    reportsApp._quickYear = String(ny);
+                } else if (isFullQuarter) {
+                    const qStartDate = new Date(Date.UTC(fy, (fm - 1) + dir * 3, 1));
+                    const nsy = qStartDate.getUTCFullYear();
+                    const nsm = qStartDate.getUTCMonth() + 1;
+                    const nem = nsm + 2;
+                    reportsApp._from = `${nsy}-${String(nsm).padStart(2, '0')}-01`;
+                    reportsApp._to = `${nsy}-${String(nem).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(nsy, nem)).padStart(2, '0')}`;
+                    reportsApp._quickYear = String(nsy);
+                } else if (isFullMonth) {
+                    const mDate = new Date(Date.UTC(fy, (fm - 1) + dir, 1));
+                    const nmy = mDate.getUTCFullYear();
+                    const nmm = mDate.getUTCMonth() + 1;
+                    reportsApp._from = `${nmy}-${String(nmm).padStart(2, '0')}-01`;
+                    reportsApp._to = `${nmy}-${String(nmm).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(nmy, nmm)).padStart(2, '0')}`;
+                    reportsApp._quickYear = String(nmy);
+                } else {
+                    const fDay = reportsApp._isoToDay(f);
+                    const tDay = reportsApp._isoToDay(t);
+                    const span = Math.max(1, tDay - fDay + 1);
+                    reportsApp._from = reportsApp._dayToIso(fDay + dir * span);
+                    reportsApp._to = reportsApp._dayToIso(tDay + dir * span);
+                    reportsApp._quickYear = reportsApp._to.slice(0, 4);
+                    reportsApp._preset = 'custom';
+                }
+                reportsApp.render();
+            },
+            _getTimelineBounds: (from, to) => {
+                const todayIso = getTodayLocalISO();
+                const txDates = (store.data?.transactions || []).map(t => t.date).filter(Boolean).sort();
+                let minIso = txDates.length > 0 ? txDates[0] : todayIso;
+                let maxIso = txDates.length > 0 ? txDates[txDates.length - 1] : todayIso;
+                if (todayIso > maxIso) maxIso = todayIso;
+                if (from && from < minIso) minIso = from;
+                if (to && to > maxIso) maxIso = to;
+                // Ajustar a inicios/finales de mes completos
+                const [miny, minm] = minIso.split('-').map(Number);
+                const [maxy, maxm] = maxIso.split('-').map(Number);
+                let minDay = reportsApp._isoToDay(`${miny}-${String(minm).padStart(2, '0')}-01`);
+                let maxDay = reportsApp._isoToDay(`${maxy}-${String(maxm).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(maxy, maxm)).padStart(2, '0')}`);
+                // Asegurar al menos 6 meses de amplitud para arrastrar cómodo
+                if (maxDay - minDay < 180) {
+                    minDay = maxDay - 180;
+                }
+                return { minDay, maxDay, totalDays: Math.max(1, maxDay - minDay) };
+            },
+            _renderTimelineBar: (from, to) => {
+                const { minDay, maxDay, totalDays } = reportsApp._getTimelineBounds(from, to);
+                const fDay = Math.max(minDay, Math.min(maxDay, reportsApp._isoToDay(from)));
+                const tDay = Math.max(fDay, Math.min(maxDay, reportsApp._isoToDay(to)));
+                const leftPct = ((fDay - minDay) / totalDays) * 100;
+                const widthPct = Math.max(1.2, ((tDay - fDay) / totalDays) * 100);
+
+                // Mini histograma de actividad
+                const buckets = 48;
+                const counts = new Array(buckets).fill(0);
+                (store.data?.transactions || []).forEach(t => {
+                    if (!t.date || t.type === 'transfer') return;
+                    const d = reportsApp._isoToDay(t.date);
+                    if (d < minDay || d > maxDay) return;
+                    const bi = Math.min(buckets - 1, Math.floor(((d - minDay) / totalDays) * buckets));
+                    counts[bi]++;
+                });
+                const maxCount = Math.max(1, ...counts);
+                const barsHtml = counts.map(c => {
+                    const h = c === 0 ? 4 : Math.max(12, Math.round((c / maxCount) * 86));
+                    return `<div class="flex-1 rounded-t-sm ${c > 0 ? 'bg-slate-300/80' : 'bg-transparent'}" style="height:${h}%"></div>`;
+                }).join('');
+
+                // Etiquetas del eje temporal
+                const monthShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                const dMinObj = new Date(minDay * 86400000);
+                const approxMonths = totalDays / 30.44;
+                const stepMonths = approxMonths > 36 ? 6 : (approxMonths > 18 ? 3 : (approxMonths > 9 ? 2 : 1));
+                const ticks = [];
+                let ty = dMinObj.getUTCFullYear();
+                let tm = dMinObj.getUTCMonth() + 1;
+                for (let guard = 0; guard < 120; guard++) {
+                    const tickDay = reportsApp._isoToDay(`${ty}-${String(tm).padStart(2, '0')}-01`);
+                    if (tickDay > maxDay) break;
+                    if (tickDay >= minDay) {
+                        const pct = ((tickDay - minDay) / totalDays) * 100;
+                        if (pct >= 0 && pct <= 98) {
+                            const label = tm === 1 ? `<strong>${ty}</strong>` : (stepMonths === 3 ? `T${Math.floor((tm - 1) / 3) + 1}` : monthShort[tm - 1]);
+                            ticks.push(`<div class="absolute top-0 bottom-0 border-l border-gray-200/80 pointer-events-none" style="left:${pct.toFixed(2)}%"><span class="absolute -bottom-4 left-1 text-[9px] text-gray-400 whitespace-nowrap">${label}</span></div>`);
+                        }
+                    }
+                    tm += stepMonths;
+                    while (tm > 12) { tm -= 12; ty++; }
+                }
+
+                return `
+                    <div class="pt-2 border-t border-gray-100">
+                        <div class="flex items-center justify-between text-[10px] text-gray-400 mb-1.5 px-0.5">
+                            <span id="rep-timeline-live" class="font-medium text-gray-600"><i class="fa-solid fa-sliders text-emerald-600 mr-1"></i>${formatDate(from)} → ${formatDate(to)}</span>
+                            <span class="hidden sm:inline">Arrastra para mover · bordes para ampliar · rueda para zoom</span>
+                        </div>
+                        <div class="pb-4 px-0.5 select-none">
+                            <div id="rep-timeline-track"
+                                data-min-day="${minDay}" data-max-day="${maxDay}" data-from-day="${fDay}" data-to-day="${tDay}"
+                                class="relative h-9 bg-gray-100/90 border border-gray-200 rounded-lg overflow-visible cursor-pointer touch-none">
+                                <div class="absolute inset-0 flex items-end gap-[1px] px-0.5 rounded-lg overflow-hidden pointer-events-none">${barsHtml}</div>
+                                ${ticks.join('')}
+                                <div id="rep-timeline-win"
+                                    data-drag="move"
+                                    class="absolute top-0 bottom-0 bg-emerald-500/20 border-2 border-emerald-500 rounded-md cursor-grab active:cursor-grabbing flex items-center justify-between shadow-sm transition-colors hover:bg-emerald-500/25"
+                                    style="left:${leftPct.toFixed(3)}%; width:${Math.min(100 - leftPct, widthPct).toFixed(3)}%;">
+                                    <div data-drag="left" title="Ajustar inicio" class="w-2.5 h-full -ml-1 flex items-center justify-center cursor-ew-resize group">
+                                        <span class="w-1 h-4 bg-emerald-600 rounded-full group-hover:scale-y-125 transition-transform"></span>
+                                    </div>
+                                    <div data-drag="right" title="Ajustar final" class="w-2.5 h-full -mr-1 flex items-center justify-center cursor-ew-resize group">
+                                        <span class="w-1 h-4 bg-emerald-600 rounded-full group-hover:scale-y-125 transition-transform"></span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>`;
+            },
+            _bindTimelineEvents: () => {
+                const track = document.getElementById('rep-timeline-track');
+                const win = document.getElementById('rep-timeline-win');
+                if (!track || !win) return;
+                const minDay = parseInt(track.dataset.minDay, 10);
+                const maxDay = parseInt(track.dataset.maxDay, 10);
+                const totalDays = Math.max(1, maxDay - minDay);
+                let drag = null;
+
+                const applyVisual = (fDay, tDay) => {
+                    const leftPct = ((fDay - minDay) / totalDays) * 100;
+                    const widthPct = Math.max(1.2, ((tDay - fDay) / totalDays) * 100);
+                    win.style.left = `${Math.max(0, Math.min(100, leftPct)).toFixed(3)}%`;
+                    win.style.width = `${Math.max(1.2, Math.min(100 - leftPct, widthPct)).toFixed(3)}%`;
+                    const fIso = reportsApp._dayToIso(fDay);
+                    const tIso = reportsApp._dayToIso(tDay);
+                    const fIn = document.getElementById('rep-from');
+                    const tIn = document.getElementById('rep-to');
+                    const live = document.getElementById('rep-timeline-live');
+                    if (fIn) fIn.value = fIso;
+                    if (tIn) tIn.value = tIso;
+                    if (live) live.innerHTML = `<i class="fa-solid fa-sliders text-emerald-600 mr-1"></i>${formatDate(fIso)} → ${formatDate(tIso)}`;
+                    track.dataset.fromDay = String(fDay);
+                    track.dataset.toDay = String(tDay);
+                };
+
+                track.addEventListener('pointerdown', (e) => {
+                    if (e.button !== 0 && e.pointerType === 'mouse') return;
+                    const rect = track.getBoundingClientRect();
+                    if (!rect.width) return;
+                    const curF = parseInt(track.dataset.fromDay, 10);
+                    const curT = parseInt(track.dataset.toDay, 10);
+                    const handle = e.target.closest('[data-drag]')?.dataset.drag || 'jump';
+
+                    if (handle === 'jump') {
+                        const pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+                        const center = minDay + Math.round(pct * totalDays);
+                        const span = Math.max(1, curT - curF);
+                        const half = Math.floor(span / 2);
+                        let nf = center - half;
+                        let nt = nf + span;
+                        if (nf < minDay) { nf = minDay; nt = Math.min(maxDay, minDay + span); }
+                        if (nt > maxDay) { nt = maxDay; nf = Math.max(minDay, maxDay - span); }
+                        applyVisual(nf, nt);
+                        drag = { mode: 'move', startX: e.clientX, origF: nf, origT: nt, width: rect.width, lastF: nf, lastT: nt };
+                    } else {
+                        drag = { mode: handle, startX: e.clientX, origF: curF, origT: curT, width: rect.width, lastF: curF, lastT: curT };
+                    }
+                    try { track.setPointerCapture(e.pointerId); } catch {}
+                    e.preventDefault();
+                });
+
+                track.addEventListener('pointermove', (e) => {
+                    if (!drag) return;
+                    const dx = e.clientX - drag.startX;
+                    const dDays = Math.round((dx / drag.width) * totalDays);
+                    let nf = drag.origF, nt = drag.origT;
+                    if (drag.mode === 'move') {
+                        const span = drag.origT - drag.origF;
+                        nf = drag.origF + dDays;
+                        if (nf < minDay) nf = minDay;
+                        if (nf + span > maxDay) nf = maxDay - span;
+                        nt = nf + span;
+                    } else if (drag.mode === 'left') {
+                        nf = Math.max(minDay, Math.min(drag.origT - 1, drag.origF + dDays));
+                    } else if (drag.mode === 'right') {
+                        nt = Math.min(maxDay, Math.max(drag.origF + 1, drag.origT + dDays));
+                    }
+                    drag.lastF = nf;
+                    drag.lastT = nt;
+                    applyVisual(nf, nt);
+                });
+
+                const finishDrag = (e) => {
+                    if (!drag) return;
+                    const nf = drag.lastF, nt = drag.lastT;
+                    drag = null;
+                    try { track.releasePointerCapture(e.pointerId); } catch {}
+                    const fIso = reportsApp._dayToIso(nf);
+                    const tIso = reportsApp._dayToIso(nt);
+                    if (fIso !== reportsApp._from || tIso !== reportsApp._to) {
+                        reportsApp._preset = 'custom';
+                        reportsApp._from = fIso;
+                        reportsApp._to = tIso;
+                        reportsApp._quickYear = tIso.slice(0, 4);
+                        reportsApp.render();
+                    }
+                };
+                track.addEventListener('pointerup', finishDrag);
+                track.addEventListener('pointercancel', finishDrag);
+
+                // Zoom con rueda del ratón sobre la barra temporal
+                let wheelTimer = null;
+                track.addEventListener('wheel', (e) => {
+                    e.preventDefault();
+                    const curF = parseInt(track.dataset.fromDay, 10);
+                    const curT = parseInt(track.dataset.toDay, 10);
+                    const curSpan = Math.max(2, curT - curF);
+                    const factor = e.deltaY > 0 ? 1.25 : 0.8;
+                    const newSpan = Math.max(6, Math.min(totalDays, Math.round(curSpan * factor)));
+                    const rect = track.getBoundingClientRect();
+                    const anchorRatio = rect.width ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0.5;
+                    const anchorDay = minDay + anchorRatio * totalDays;
+                    const rel = curSpan > 0 ? Math.max(0, Math.min(1, (anchorDay - curF) / curSpan)) : 0.5;
+                    let nf = Math.round(anchorDay - rel * newSpan);
+                    let nt = nf + newSpan;
+                    if (nf < minDay) { nf = minDay; nt = Math.min(maxDay, minDay + newSpan); }
+                    if (nt > maxDay) { nt = maxDay; nf = Math.max(minDay, maxDay - newSpan); }
+                    applyVisual(nf, nt);
+                    clearTimeout(wheelTimer);
+                    wheelTimer = setTimeout(() => {
+                        reportsApp._preset = 'custom';
+                        reportsApp._from = reportsApp._dayToIso(nf);
+                        reportsApp._to = reportsApp._dayToIso(nt);
+                        reportsApp._quickYear = reportsApp._to.slice(0, 4);
+                        reportsApp.render();
+                    }, 180);
+                }, { passive: false });
             },
             toggleBreakdown: (byGroup) => {
                 reportsApp._byGroup = byGroup;
@@ -3851,6 +4395,8 @@
                     reportsApp._to = r.to;
                 }
                 const { _from: from, _to: to } = reportsApp;
+                if (!reportsApp._quickYear) reportsApp._quickYear = to.slice(0, 4);
+                app.updateHeaderPeriodSelector();
                 const summary = analytics.getSummary(from, to);
                 const cashflow = analytics.getMonthlyCashflow(from, to);
                 const breakdown = analytics.getSpendingBreakdown(from, to, reportsApp._byGroup);
@@ -3866,8 +4412,27 @@
                     ['all', 'Todo']
                 ];
                 const presetBtns = presets.map(([id, label]) =>
-                    `<button onclick="reportsApp.setPreset('${id}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition ${reportsApp._preset === id ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}">${label}</button>`
+                    `<button onclick="reportsApp.setPreset('${id}')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold transition ${reportsApp._preset === id ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}">${label}</button>`
                 ).join('');
+
+                const availYears = reportsApp._getAvailableYears();
+                const qYear = String(reportsApp._quickYear || availYears[0] || new Date().getFullYear());
+                const yearOpts = availYears.map(y => `<option value="${y}" ${String(y) === qYear ? 'selected' : ''}>${y}</option>`).join('');
+                const isFullYearSel = from === `${qYear}-01-01` && to === `${qYear}-12-31`;
+                const quarterBtns = [1, 2, 3, 4].map(q => {
+                    const mS = (q - 1) * 3 + 1, mE = mS + 2;
+                    const activeQ = from === `${qYear}-${String(mS).padStart(2, '0')}-01` && to === `${qYear}-${String(mE).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(parseInt(qYear, 10), mE)).padStart(2, '0')}`;
+                    return `<button type="button" onclick="reportsApp.setQuickQuarter(${q})" class="px-2 py-1 rounded text-[11px] font-semibold transition ${activeQ ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}">T${q}</button>`;
+                }).join('');
+                const monthNamesFull = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+                const activeFullMonth = (() => {
+                    const [fy, fm, fd] = from.split('-').map(Number);
+                    const [ty, tm, td] = to.split('-').map(Number);
+                    if (fy === ty && fm === tm && String(fy) === qYear && fd === 1 && td === reportsApp._lastDayOfMonth(ty, tm)) return fm;
+                    return 0;
+                })();
+                const monthOpts = `<option value="">Mes…</option>` + monthNamesFull.map((name, i) => `<option value="${i + 1}" ${activeFullMonth === i + 1 ? 'selected' : ''}>${name}</option>`).join('');
+                const timelineHtml = reportsApp._renderTimelineBar(from, to);
 
                 const topItems = breakdown.items.slice(0, 7);
                 reportsApp._lastTopKeys = topItems.map(i => i.key);
@@ -3909,14 +4474,26 @@
 
                         <!-- Filtros (estáticos al hacer scroll) -->
                         <div class="sticky-bar no-print">
-                            <div class="bg-white rounded-xl shadow-sm border p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                                <div class="flex flex-wrap gap-1.5">${presetBtns}</div>
-                                <div class="flex flex-wrap items-center gap-2 text-xs">
-                                    <input type="date" id="rep-from" value="${from}" class="border rounded-lg px-2 py-1.5">
-                                    <span class="text-gray-400">→</span>
-                                    <input type="date" id="rep-to" value="${to}" class="border rounded-lg px-2 py-1.5">
-                                    <button onclick="reportsApp.setCustomRange()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold">Aplicar</button>
+                            <div id="rep-period-bar" class="bg-white rounded-xl shadow-sm border p-3.5 space-y-3 transition-shadow">
+                                <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        ${presetBtns}
+                                        <span class="hidden sm:inline-block h-5 w-px bg-gray-200 mx-1"></span>
+                                        <div class="flex flex-wrap items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1 text-[11px]">
+                                            <select id="rep-quick-year" onchange="reportsApp._quickYear = this.value; reportsApp.setQuickYear(this.value);" class="bg-transparent font-semibold text-gray-700 focus:outline-none pr-0.5 cursor-pointer" title="Seleccionar año">${yearOpts}</select>
+                                            <button type="button" onclick="reportsApp.setQuickYear(document.getElementById('rep-quick-year').value)" class="px-2 py-1 rounded text-[11px] font-semibold transition ${isFullYearSel ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}" title="Todo el año">Año</button>
+                                            ${quarterBtns}
+                                            <select id="rep-quick-month" onchange="reportsApp.setQuickMonth(this.value)" class="bg-white border border-gray-200 rounded px-1.5 py-1 text-[11px] text-gray-700 focus:outline-none cursor-pointer" title="Seleccionar mes">${monthOpts}</select>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-2 text-xs">
+                                        <input type="date" id="rep-from" value="${from}" class="border rounded-lg px-2 py-1.5">
+                                        <span class="text-gray-400">→</span>
+                                        <input type="date" id="rep-to" value="${to}" class="border rounded-lg px-2 py-1.5">
+                                        <button onclick="reportsApp.setCustomRange()" class="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold">Aplicar</button>
+                                    </div>
                                 </div>
+                                ${timelineHtml}
                             </div>
                         </div>
 
@@ -3988,6 +4565,7 @@
                         </div>
                     </div>`;
 
+                reportsApp._bindTimelineEvents();
                 if (chartFallback) return;
 
                 const palette = ['#10B981', '#6366F1', '#F59E0B', '#EF4444', '#0EA5E9', '#8B5CF6', '#EC4899', '#14B8A6', '#64748B'];
