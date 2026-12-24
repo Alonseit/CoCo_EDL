@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.15</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.16</span>
                 </h1>
             </div>
             
@@ -1835,7 +1835,7 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' },
+            _txFilter: { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, excludeTransfers: false, amtMode: '', amtMin: '', amtMax: '' },
             _txCatMenuOpen: false,
             _getSelectedCats: () => {
                 const f = app._txFilter;
@@ -1994,7 +1994,7 @@
             },
             clearTxFilter: () => {
                 const nowM = getMonthString(new Date());
-                app._txFilter = { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, amtMode: '', amtMin: '', amtMax: '' };
+                app._txFilter = { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, excludeTransfers: false, amtMode: '', amtMin: '', amtMax: '' };
                 app._txCatMenuOpen = false;
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
@@ -2270,6 +2270,7 @@
                     } else if (activeMonthFilter && !t.date?.startsWith(activeMonthFilter)) {
                         return false;
                     }
+                    if (f.excludeTransfers && isTransfer) return false;
                     if (f.uncatOnly && (isTransfer || t.categoryId)) return false;
                     if (f.amtMode) {
                         const amt = Number(t.amount) || 0;
@@ -2550,7 +2551,10 @@
                             <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 cursor-pointer whitespace-nowrap">
                                 <input type="checkbox" ${f.uncatOnly ? 'checked' : ''} onchange="app.setTxFilter('uncatOnly', this.checked)"> Solo sin cat.
                             </label>
-                            ${(f.q || f.acc || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                            <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 cursor-pointer whitespace-nowrap" title="Ocultar transferencias internas">
+                                <input type="checkbox" ${f.excludeTransfers ? 'checked' : ''} onchange="app.setTxFilter('excludeTransfers', this.checked)"> Ocultar ⇄
+                            </label>
+                            ${(f.q || f.acc || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.excludeTransfers || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
                             <button onclick="app.applyRulesToExisting()" class="ml-auto px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
                         </div>
                         ${selectedCatChipsHtml}
@@ -4469,7 +4473,7 @@
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Ahorro e Inversión vs. Transferencia:</strong> las transferencias internas no llevan categoría ni afectan a Informes. Si tu cuenta de ahorro está dada de alta en la app, regístralo como <em>⇄ Transferencia interna</em> y <strong>asigna</strong> ese importe al sobre <em>Ahorro e Inversión</em> en Presupuesto; si envías dinero a un bróker o plataforma externa no registrada, regístralo como movimiento normal negativo en esa categoría.</li>
-                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable de categorías), <em>Solo sin categoría</em> o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
+                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable de categorías), <em>Solo sin categoría</em>, <strong>Ocultar ⇄</strong> (para esconder transferencias internas) o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
                                         <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría (<strong>agrupadas por grupo</strong>), cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
                                     </ul>
@@ -4497,7 +4501,7 @@
                                         <li>Usa la <strong>barra de periodo interactiva</strong> en <em>Informes</em> y <em>Transacciones</em>: presets (<em>Última revisión, 30d, 90d, Año actual, Todo</em>), atajos de <strong>Año, Trimestre (T1–T4) y Mes</strong>, fechas manuales y una <strong>barra temporal arrastrable</strong> (centro para mover, bordes para ampliar, rueda del ratón para zoom).</li>
                                         <li>En <em>Presupuesto</em> dispones de una <strong>barra mensual rápida</strong> (selector de año y botones <em>Ene–Dic</em> con indicador de actividad). La cabecera superior es contextual y solo muestra mes o rango donde aplica.</li>
                                         <li>Compara <strong>Ingresos vs. Gastos vs. Ahorro</strong>, el reparto por <strong>Categoría o Grupo</strong>, el <strong>Patrimonio Neto</strong> histórico y el <strong>Ritmo de Variables</strong> del mes. Las etiquetas <strong>▲ +X% vs media</strong> señalan categorías que superan en más de un 25% su media de los últimos 6 meses.</li>
-                                        <li><strong>Detalle (drill-down):</strong> pulsa un gráfico (las barras de <em>Ingresos</em> o <em>Gastos</em> filtran solo abonos o solo cargos), KPI o categoría para inspeccionar sus movimientos y <strong>ordenarlos por importe, fecha, nombre, categoría o cuenta</strong>. Al pulsar <strong>Ver en Transacciones</strong> se conservan las fechas exactas, el filtro de importe y las categorías/grupos seleccionados.</li>
+                                        <li><strong>Detalle (drill-down):</strong> pulsa un gráfico (las barras de <em>Ingresos</em> o <em>Gastos</em> filtran solo abonos o solo cargos), KPI o categoría para inspeccionar sus movimientos y <strong>ordenarlos por importe, fecha, nombre, categoría o cuenta</strong>. Al pulsar <strong>Ver en Transacciones</strong> se conservan las fechas exactas, el filtro de importe, las categorías/grupos seleccionados y se activa <em>Ocultar ⇄</em> para que coincida 1:1 con Informes.</li>
                                         <li>Exporta los datos filtrados a <strong>CSV</strong> (listo para Excel) o pulsa <strong>Imprimir / PDF</strong> para obtener un informe limpio sin barras ni botones.</li>
                                     </ul>
                                 </div>
@@ -4562,7 +4566,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.15</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.16</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -4570,7 +4574,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.15)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.16)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -5206,6 +5210,7 @@
                     preset: 'all',
                     quickYear: '',
                     uncatOnly: false,
+                    excludeTransfers: true,
                     amtMode: '',
                     amtMin: '',
                     amtMax: '',
