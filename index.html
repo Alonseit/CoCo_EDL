@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.7</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.8</span>
                 </h1>
             </div>
             
@@ -1250,6 +1250,7 @@
                 if (mode === 'transactions') {
                     const f = app._txFilter;
                     if (f.month === 'all') return;
+                    if (f.month === 'range' && f.from && f.to) return app.shiftTxRange(-1);
                     if (f.month === '__current__') return app.prevMonth();
                     const p = f.month.split('-').map(Number);
                     if (p.length === 2) { f.month = getMonthString(new Date(p[0], p[1] - 2, 1)); app.render(); }
@@ -1263,6 +1264,7 @@
                 if (mode === 'transactions') {
                     const f = app._txFilter;
                     if (f.month === 'all') return;
+                    if (f.month === 'range' && f.from && f.to) return app.shiftTxRange(1);
                     if (f.month === '__current__') return app.nextMonth();
                     const p = f.month.split('-').map(Number);
                     if (p.length === 2) { f.month = getMonthString(new Date(p[0], p[1], 1)); app.render(); }
@@ -1272,8 +1274,9 @@
             },
             onHeaderPeriodClick: () => {
                 const mode = app._getHeaderMode();
-                if (mode === 'reports') {
-                    const bar = document.getElementById('rep-period-bar');
+                const barId = mode === 'reports' ? 'rep-period-bar' : (mode === 'transactions' ? 'tx-period-bar' : (mode === 'month' && store.data.settings.isAdmin && store.data.settings.activeTab === 'budget' ? 'bud-period-bar' : ''));
+                if (barId) {
+                    const bar = document.getElementById(barId);
                     if (bar) {
                         bar.scrollIntoView({ behavior: 'smooth', block: 'center' });
                         bar.classList.add('ring-2', 'ring-emerald-400');
@@ -1319,17 +1322,22 @@
                 }
                 if (mode === 'transactions') {
                     const f = app._txFilter;
-                    disp.classList.add('cursor-default');
-                    disp.classList.remove('cursor-pointer');
+                    disp.classList.remove('cursor-default', 'hover:bg-transparent');
+                    disp.classList.add('cursor-pointer', 'hover:bg-gray-100');
                     if (f.month === 'all') {
                         disp.innerText = 'Todos los meses';
-                        disp.title = 'Mostrando todos los movimientos';
+                        disp.title = 'Mostrando todos los movimientos (pulsa para ajustar)';
                         if (prevBtn) { prevBtn.disabled = true; prevBtn.title = ''; }
                         if (nextBtn) { nextBtn.disabled = true; nextBtn.title = ''; }
+                    } else if (f.month === 'range' && f.from && f.to) {
+                        disp.innerText = `${formatDate(f.from)} → ${formatDate(f.to)}`;
+                        disp.title = 'Rango activo en Transacciones (pulsa para ajustar)';
+                        if (prevBtn) prevBtn.title = 'Periodo anterior';
+                        if (nextBtn) nextBtn.title = 'Periodo siguiente';
                     } else {
                         const ym = f.month === '__current__' ? store.data.settings.currentMonth : f.month;
                         disp.innerText = fmtMonth(ym);
-                        disp.title = 'Mes filtrado en Transacciones';
+                        disp.title = 'Mes filtrado en Transacciones (pulsa para ajustar)';
                         if (prevBtn) prevBtn.title = 'Mes anterior';
                         if (nextBtn) nextBtn.title = 'Mes siguiente';
                     }
@@ -1646,8 +1654,25 @@
                     ? `<button type="button" onclick="ui.setManyCollapsed(${escapeHtml(JSON.stringify(grpKeys))}, ${!allBudgetCollapsed})" class="text-[11px] font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-lg transition-colors flex items-center gap-1 normal-case"><i class="fa-solid ${allBudgetCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'} text-[9px]"></i>${allBudgetCollapsed ? 'Expandir' : 'Compactar'}</button>`
                     : '';
 
-                let html = `<div class="max-w-5xl mx-auto space-y-6 pb-20">
-                    <div class="sticky-bar">
+                const budAvailYears = periodTimeline.getAvailableYears(`${month}-01`, `${month}-01`);
+                const [budY, budM] = month.split('-').map(Number);
+                const budMonthShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                const budYearOpts = budAvailYears.map(y => `<option value="${y}" ${y === budY ? 'selected' : ''}>${y}</option>`).join('');
+                const activeMonthsInYear = new Set(
+                    (store.data.transactions || [])
+                        .filter(t => t.date && t.date.startsWith(`${budY}-`))
+                        .map(t => parseInt(t.date.slice(5, 7), 10))
+                );
+                const budMonthBtns = budMonthShort.map((lbl, idx) => {
+                    const mNum = idx + 1;
+                    const ym = `${budY}-${String(mNum).padStart(2, '0')}`;
+                    const isAct = mNum === budM;
+                    const hasTx = activeMonthsInYear.has(mNum);
+                    return `<button type="button" onclick="store.data.settings.currentMonth='${ym}'; app.render();" class="relative flex-1 min-w-[38px] px-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${isAct ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700'}">${lbl}${hasTx ? `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full ${isAct ? 'bg-emerald-200' : 'bg-emerald-400'}"></span>` : `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full bg-transparent"></span>`}</button>`;
+                }).join('');
+
+                let html = `<div class="max-w-5xl mx-auto space-y-4 pb-20">
+                    <div class="sticky-bar space-y-2.5">
                         <div class="${tba >= 0 ? 'bg-emerald-600' : 'bg-red-600'} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
                             <div class="flex-1 w-full">
                                 <h2 class="text-emerald-100 text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar</h2>
@@ -1661,6 +1686,15 @@
                                 </div>
                             </div>
                             <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 shrink-0 transition-colors w-full sm:w-auto justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
+                        </div>
+
+                        <div id="bud-period-bar" class="bg-white rounded-xl shadow-sm border p-2.5 flex flex-col sm:flex-row items-center gap-2 transition-shadow">
+                            <div class="flex items-center gap-1 shrink-0 bg-gray-50 border border-gray-200 rounded-lg px-1.5 py-1 text-xs">
+                                <button type="button" onclick="store.data.settings.currentMonth='${budY - 1}-${String(budM).padStart(2, '0')}'; app.render();" class="p-1 text-gray-500 hover:text-gray-800 rounded" title="Año anterior"><i class="fa-solid fa-chevron-left text-[10px]"></i></button>
+                                <select id="bud-quick-year" onchange="store.data.settings.currentMonth=this.value+'-${String(budM).padStart(2, '0')}'; app.render();" class="bg-transparent font-bold text-gray-800 focus:outline-none cursor-pointer px-1">${budYearOpts}</select>
+                                <button type="button" onclick="store.data.settings.currentMonth='${budY + 1}-${String(budM).padStart(2, '0')}'; app.render();" class="p-1 text-gray-500 hover:text-gray-800 rounded" title="Año siguiente"><i class="fa-solid fa-chevron-right text-[10px]"></i></button>
+                            </div>
+                            <div class="flex-1 w-full flex items-center gap-1 overflow-x-auto hide-scrollbar">${budMonthBtns}</div>
                         </div>
                     </div>
                     
@@ -1743,16 +1777,111 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', cat: '', month: '__current__', uncatOnly: false },
+            _txFilter: { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false },
+            getTxActiveRange: () => {
+                const f = app._txFilter;
+                if (f.month === 'range' && f.from && f.to) return { from: f.from, to: f.to };
+                if (f.month === 'all') {
+                    const dates = (store.data?.transactions || []).map(t => t.date).filter(Boolean).sort();
+                    const todayIso = getTodayLocalISO();
+                    return { from: dates.length ? dates[0] : `${todayIso.slice(0, 4)}-01-01`, to: dates.length && dates[dates.length - 1] > todayIso ? dates[dates.length - 1] : todayIso };
+                }
+                const ym = f.month === '__current__' ? store.data.settings.currentMonth : f.month;
+                return periodTimeline.monthRange(ym);
+            },
+            setTxPreset: (preset) => {
+                const f = app._txFilter;
+                f.preset = preset;
+                if (preset === 'all') {
+                    f.month = 'all';
+                    f.from = '';
+                    f.to = '';
+                } else {
+                    const r = analytics.getPresetRange(preset);
+                    f.month = 'range';
+                    f.from = r.from;
+                    f.to = r.to;
+                    f.quickYear = r.to.slice(0, 4);
+                }
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
+            setTxCustomRange: () => {
+                const fv = document.getElementById('tx-from')?.value;
+                const tv = document.getElementById('tx-to')?.value;
+                if (!fv || !tv || fv > tv) return ui.showToast('Rango de fechas inválido', 'error');
+                const f = app._txFilter;
+                f.month = 'range';
+                f.preset = 'custom';
+                f.from = fv;
+                f.to = tv;
+                f.quickYear = tv.slice(0, 4);
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
+            setTxQuickYear: (yearStr) => {
+                const y = parseInt(yearStr, 10);
+                if (!y) return;
+                const f = app._txFilter;
+                f.month = 'range';
+                f.preset = 'year';
+                f.quickYear = String(y);
+                f.from = `${y}-01-01`;
+                f.to = `${y}-12-31`;
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
+            setTxQuickQuarter: (q) => {
+                const y = parseInt(document.getElementById('tx-quick-year')?.value || app._txFilter.quickYear || store.data.settings.currentMonth.slice(0, 4), 10);
+                const mS = (q - 1) * 3 + 1, mE = mS + 2;
+                const f = app._txFilter;
+                f.month = 'range';
+                f.preset = `q${q}`;
+                f.quickYear = String(y);
+                f.from = `${y}-${String(mS).padStart(2, '0')}-01`;
+                f.to = `${y}-${String(mE).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, mE)).padStart(2, '0')}`;
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
+            setTxQuickMonth: (monthStr) => {
+                if (!monthStr) return;
+                const y = parseInt(document.getElementById('tx-quick-year')?.value || app._txFilter.quickYear || store.data.settings.currentMonth.slice(0, 4), 10);
+                const m = parseInt(monthStr, 10);
+                if (!m || m < 1 || m > 12) return;
+                const f = app._txFilter;
+                f.month = 'range';
+                f.preset = 'month';
+                f.quickYear = String(y);
+                f.from = `${y}-${String(m).padStart(2, '0')}-01`;
+                f.to = `${y}-${String(m).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, m)).padStart(2, '0')}`;
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
+            shiftTxRange: (dir) => {
+                const f = app._txFilter;
+                const cur = app.getTxActiveRange();
+                const next = periodTimeline.shiftRange(cur.from, cur.to, dir);
+                f.month = 'range';
+                f.from = next.from;
+                f.to = next.to;
+                f.quickYear = next.quickYear;
+                if (next.custom) f.preset = 'custom';
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
             setTxFilter: (key, val) => {
                 app._txFilter[key] = val;
+                if (key === 'month') {
+                    if (val === 'all') { app._txFilter.preset = 'all'; app._txFilter.from = ''; app._txFilter.to = ''; }
+                    else if (val !== 'range') { app._txFilter.preset = 'month'; app._txFilter.from = ''; app._txFilter.to = ''; }
+                }
                 if (key === 'cat' && val && val !== '__uncat__') app._txFilter.uncatOnly = false;
                 if (key === 'uncatOnly' && val) app._txFilter.cat = '';
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
             clearTxFilter: () => {
-                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', uncatOnly: false };
+                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false };
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
@@ -2007,12 +2136,18 @@
                 }
 
                 const currentM = store.data.settings.currentMonth;
-                const activeMonthFilter = f.month === '__current__' ? currentM : (f.month === 'all' ? '' : f.month);
+                const activeRange = app.getTxActiveRange();
+                const txFrom = activeRange.from, txTo = activeRange.to;
+                const activeMonthFilter = f.month === '__current__' ? currentM : (f.month === 'all' || f.month === 'range' ? '' : f.month);
 
                 const txs = allTxs.filter(t => {
                     const isTransfer = t.type === 'transfer' && t.transferAccountId;
                     if (f.acc && t.accountId !== f.acc && !(isTransfer && t.transferAccountId === f.acc)) return false;
-                    if (activeMonthFilter && !t.date?.startsWith(activeMonthFilter)) return false;
+                    if (f.month === 'range') {
+                        if (!t.date || (txFrom && t.date < txFrom) || (txTo && t.date > txTo)) return false;
+                    } else if (activeMonthFilter && !t.date?.startsWith(activeMonthFilter)) {
+                        return false;
+                    }
                     if (f.uncatOnly && (isTransfer || t.categoryId)) return false;
                     if (f.cat) {
                         if (f.cat === '__transfer__') { if (!isTransfer) return false; }
@@ -2051,7 +2186,32 @@
                 const monthFilterOpts =
                     `<option value="__current__" ${f.month === '__current__' ? 'selected' : ''}>Mes activo (${currentM})</option>` +
                     `<option value="all" ${f.month === 'all' ? 'selected' : ''}>Todos los meses</option>` +
+                    (f.month === 'range' ? `<option value="range" selected>Rango (${formatDate(txFrom)} → ${formatDate(txTo)})</option>` : '') +
                     monthsList.map(m => `<option value="${m}" ${m === f.month ? 'selected' : ''}>${m}</option>`).join('');
+
+                const txPeriodCollapsed = ui.isCollapsed('tx_period');
+                const txPresets = [['review', 'Última revisión'], ['30d', '30 días'], ['90d', '90 días'], ['ytd', 'Año actual'], ['all', 'Todo']];
+                const txPresetBtns = txPresets.map(([id, label]) =>
+                    `<button type="button" onclick="app.setTxPreset('${id}')" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${(f.month === 'all' && id === 'all') || (f.month === 'range' && f.preset === id) ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'}">${label}</button>`
+                ).join('');
+                const txAvailYears = periodTimeline.getAvailableYears(txFrom, txTo);
+                const txQYear = String(f.quickYear || txTo.slice(0, 4) || txAvailYears[0] || new Date().getFullYear());
+                const txYearOpts = txAvailYears.map(y => `<option value="${y}" ${String(y) === txQYear ? 'selected' : ''}>${y}</option>`).join('');
+                const txIsFullYear = f.month === 'range' && txFrom === `${txQYear}-01-01` && txTo === `${txQYear}-12-31`;
+                const txQuarterBtns = [1, 2, 3, 4].map(q => {
+                    const mS = (q - 1) * 3 + 1, mE = mS + 2;
+                    const activeQ = f.month === 'range' && txFrom === `${txQYear}-${String(mS).padStart(2, '0')}-01` && txTo === `${txQYear}-${String(mE).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(parseInt(txQYear, 10), mE)).padStart(2, '0')}`;
+                    return `<button type="button" onclick="app.setTxQuickQuarter(${q})" class="px-2 py-0.5 rounded text-[11px] font-semibold transition ${activeQ ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}">T${q}</button>`;
+                }).join('');
+                const txMonthNamesFull = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+                const txActiveFullMonth = (() => {
+                    const [fy, fm, fd] = txFrom.split('-').map(Number);
+                    const [ty, tm, td] = txTo.split('-').map(Number);
+                    if (f.month !== 'all' && fy === ty && fm === tm && String(fy) === txQYear && fd === 1 && td === periodTimeline.lastDayOfMonth(ty, tm)) return fm;
+                    return 0;
+                })();
+                const txMonthOpts = `<option value="">Mes…</option>` + txMonthNamesFull.map((name, i) => `<option value="${i + 1}" ${txActiveFullMonth === i + 1 ? 'selected' : ''}>${name}</option>`).join('');
+                const txTimelineHtml = periodTimeline.renderBar('tx', txFrom, txTo);
                 
                 const today = new Date();
                 let defaultDate = getTodayLocalISO();
@@ -2105,6 +2265,39 @@
                                     <div><label id="tx-acc-label" class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
                                     <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
                                 </div>
+                            </div>`}
+                        </div>
+
+                        <div id="tx-period-bar" class="bg-white rounded-xl shadow-sm border overflow-hidden transition-shadow">
+                            <button type="button" onclick="ui.toggleCollapse('tx_period')" class="w-full text-left px-4 py-2 bg-gray-50 hover:bg-gray-100/80 ${txPeriodCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
+                                <span class="text-xs font-bold uppercase tracking-wide text-gray-700 flex items-center gap-2">
+                                    <i class="fa-solid fa-chevron-${txPeriodCollapsed ? 'right' : 'down'} text-[10px] text-gray-400 w-3"></i>
+                                    <i class="fa-solid fa-sliders text-emerald-600"></i>Periodo
+                                    <span class="font-normal normal-case text-gray-500">${f.month === 'all' ? 'Todo el histórico' : `${formatDate(txFrom)} → ${formatDate(txTo)}`}</span>
+                                </span>
+                                <span class="text-[11px] text-gray-400 font-normal">${txPeriodCollapsed ? 'Mostrar barra' : 'Compactar'}</span>
+                            </button>
+                            ${txPeriodCollapsed ? '' : `
+                            <div class="p-3 space-y-2.5">
+                                <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-2">
+                                    <div class="flex flex-wrap items-center gap-1.5">
+                                        ${txPresetBtns}
+                                        <span class="hidden sm:inline-block h-4 w-px bg-gray-200 mx-0.5"></span>
+                                        <div class="flex flex-wrap items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-0.5 text-[11px]">
+                                            <select id="tx-quick-year" onchange="app.setTxQuickYear(this.value)" class="bg-transparent font-semibold text-gray-700 focus:outline-none cursor-pointer" title="Seleccionar año">${txYearOpts}</select>
+                                            <button type="button" onclick="app.setTxQuickYear(document.getElementById('tx-quick-year').value)" class="px-2 py-0.5 rounded text-[11px] font-semibold transition ${txIsFullYear ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}" title="Todo el año">Año</button>
+                                            ${txQuarterBtns}
+                                            <select id="tx-quick-month" onchange="app.setTxQuickMonth(this.value)" class="bg-white border border-gray-200 rounded px-1.5 py-0.5 text-[11px] text-gray-700 focus:outline-none cursor-pointer" title="Seleccionar mes">${txMonthOpts}</select>
+                                        </div>
+                                    </div>
+                                    <div class="flex flex-wrap items-center gap-1.5 text-xs">
+                                        <input type="date" id="tx-from" value="${txFrom}" class="border rounded-lg px-2 py-1 text-xs">
+                                        <span class="text-gray-400">→</span>
+                                        <input type="date" id="tx-to" value="${txTo}" class="border rounded-lg px-2 py-1 text-xs">
+                                        <button type="button" onclick="app.setTxCustomRange()" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-semibold">Aplicar</button>
+                                    </div>
+                                </div>
+                                ${txTimelineHtml}
                             </div>`}
                         </div>
 
@@ -2165,6 +2358,22 @@
                     });
                 }
                 document.getElementById('main-content').innerHTML = html + `</tbody></table></div></div>`;
+                if (!txPeriodCollapsed) {
+                    periodTimeline.bindBar({
+                        idPrefix: 'tx',
+                        from: txFrom,
+                        to: txTo,
+                        onCommit: (fIso, tIso) => {
+                            app._txFilter.month = 'range';
+                            app._txFilter.preset = 'custom';
+                            app._txFilter.from = fIso;
+                            app._txFilter.to = tIso;
+                            app._txFilter.quickYear = tIso.slice(0, 4);
+                            app.updateHeaderPeriodSelector();
+                            app.renderAdminTransactions();
+                        }
+                    });
+                }
             },
             setTxFormMode: (mode) => {
                 const isTrf = mode === 'transfer';
@@ -2616,6 +2825,7 @@
                 csvApp._rawText = text;
                 csvApp._meta = meta;
                 csvApp._pending = rows;
+                if (!customMap) csvApp._previewFilter = 'all';
                 csvApp._targetAcc = targetAcc;
                 csvApp.renderPreviewModal();
             },
@@ -2628,21 +2838,90 @@
                 };
                 csvApp.previewFromTextarea(customMap);
             },
-            setAllSelected: (mode) => {
+            _previewFilter: 'all',
+            updateSelectionUI: () => {
+                const count = csvApp._pending.filter(r => r.selected).length;
+                const btn = document.getElementById('csv-commit-btn');
+                if (btn) btn.textContent = `Confirmar importación (${count})`;
+                const badge = document.getElementById('csv-sel-count');
+                if (badge) badge.innerHTML = `<strong>${count}</strong> selec.`;
+            },
+            setPreviewFilter: (val) => {
+                csvApp._previewFilter = val || 'all';
+                csvApp.renderPreviewModal();
+            },
+            _syncCheckboxes: () => {
                 csvApp._pending.forEach((r, i) => {
-                    r.selected = mode === 'new' ? (!r.isDup && !r.isSkippedState) : (mode === 'all');
                     const el = document.getElementById(`csv-chk-${i}`);
                     if (el) el.checked = r.selected;
                 });
+                csvApp.updateSelectionUI();
+            },
+            setAllSelected: (mode) => {
+                csvApp._pending.forEach((r) => {
+                    if (mode === 'new') r.selected = !r.isDup && !r.isSkippedState;
+                    else if (mode === 'dup') r.selected = !!r.isDup;
+                    else if (mode === 'uncat') r.selected = !r.categoryId && !r.isSkippedState;
+                    else if (mode === 'auto') r.selected = !!r.autoMatched && !r.isDup && !r.isSkippedState;
+                    else if (mode === 'invert') r.selected = !r.selected;
+                    else if (mode === 'all') r.selected = true;
+                    else if (mode === 'none') r.selected = false;
+                });
+                csvApp._syncCheckboxes();
+            },
+            selectByCategory: (additive = false) => {
+                const catVal = document.getElementById('csv-sel-cat')?.value;
+                if (catVal === undefined || catVal === '__none__') return ui.showToast('Elige una categoría para seleccionar', 'info');
+                const match = (r) => catVal === '' ? !r.categoryId : r.categoryId === catVal;
+                let matched = 0;
+                csvApp._pending.forEach((r) => {
+                    if (match(r)) { r.selected = true; matched++; }
+                    else if (!additive) r.selected = false;
+                });
+                csvApp._syncCheckboxes();
+                ui.showToast(additive ? `+${matched} filas marcadas por categoría` : `${matched} filas seleccionadas por categoría`, 'info');
+            },
+            selectByPeriod: (additive = false) => {
+                const f = document.getElementById('csv-sel-from')?.value || '';
+                const t = document.getElementById('csv-sel-to')?.value || '';
+                if (!f && !t) return ui.showToast('Indica al menos una fecha', 'error');
+                if (f && t && f > t) return ui.showToast('Rango de fechas inválido', 'error');
+                let matched = 0;
+                csvApp._pending.forEach((r) => {
+                    const inRange = !!r.date && (!f || r.date >= f) && (!t || r.date <= t);
+                    if (inRange) { r.selected = true; matched++; }
+                    else if (!additive) r.selected = false;
+                });
+                csvApp._syncCheckboxes();
+                ui.showToast(additive ? `+${matched} filas marcadas del periodo` : `${matched} filas seleccionadas del periodo`, 'info');
             },
             renderPreviewModal: () => {
                 const rows = csvApp._pending;
                 const meta = csvApp._meta;
+                const viewFilter = csvApp._previewFilter || 'all';
                 const dupCount = rows.filter(r => r.isDup).length;
                 const skipCount = rows.filter(r => r.isSkippedState && !r.isDup).length;
                 const autoCount = rows.filter(r => r.autoMatched && !r.isDup && !r.isSkippedState).length;
+                const uncatCount = rows.filter(r => !r.categoryId && !r.isSkippedState).length;
                 const newCount = rows.length - dupCount - skipCount;
+                const selCount = rows.filter(r => r.selected).length;
                 const accName = store.data.accounts.find(a => a.id === csvApp._targetAcc)?.name || '';
+
+                const dates = rows.map(r => r.date).filter(Boolean).sort();
+                const minDate = dates[0] || '';
+                const maxDate = dates[dates.length - 1] || '';
+
+                const catCounts = new Map();
+                rows.forEach(r => {
+                    const k = r.categoryId || '';
+                    catCounts.set(k, (catCounts.get(k) || 0) + 1);
+                });
+                const selCatOpts = `<option value="__none__">Categoría…</option>` +
+                    (catCounts.has('') ? `<option value="">Sin categoría (${catCounts.get('')})</option>` : '') +
+                    store.data.categories
+                        .filter(c => catCounts.has(c.id))
+                        .map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${catCounts.get(c.id)})</option>`)
+                        .join('');
 
                 const colOpts = (sel, allowNone = false) =>
                     (allowNone ? `<option value="-1" ${sel === -1 ? 'selected' : ''}>-- Ninguna --</option>` : '') +
@@ -2651,11 +2930,22 @@
                 const buildCatOpts = (selected) => `<option value="">Sin categoría</option>` +
                     store.data.categories.map(c => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
 
-                const trs = rows.length === 0
-                    ? `<tr><td colspan="5" class="p-4 text-center text-xs text-gray-400">Ninguna fila válida con este mapeo. Ajusta las columnas arriba.</td></tr>`
-                    : rows.map((r, i) => `
+                const matchesView = (r) => {
+                    if (viewFilter === 'selected') return !!r.selected;
+                    if (viewFilter === 'new') return !r.isDup && !r.isSkippedState;
+                    if (viewFilter === 'dup') return !!r.isDup;
+                    if (viewFilter === 'uncat') return !r.categoryId && !r.isSkippedState;
+                    if (viewFilter === 'auto') return !!r.autoMatched && !r.isDup && !r.isSkippedState;
+                    if (viewFilter === 'skip') return !!r.isSkippedState;
+                    return true;
+                };
+
+                const indexedRows = rows.map((r, i) => ({ r, i })).filter(({ r }) => matchesView(r));
+                const trs = indexedRows.length === 0
+                    ? `<tr><td colspan="5" class="p-4 text-center text-xs text-gray-400">${rows.length === 0 ? 'Ninguna fila válida con este mapeo. Ajusta las columnas arriba.' : 'Ninguna fila coincide con este filtro de vista.'}</td></tr>`
+                    : indexedRows.map(({ r, i }) => `
                         <tr class="${r.isDup || r.isSkippedState ? 'bg-amber-50/60 text-gray-500' : 'hover:bg-gray-50'}">
-                            <td class="p-2 text-center"><input type="checkbox" id="csv-chk-${i}" ${r.selected ? 'checked' : ''} onchange="csvApp._pending[${i}].selected = this.checked"></td>
+                            <td class="p-2 text-center"><input type="checkbox" id="csv-chk-${i}" ${r.selected ? 'checked' : ''} onchange="csvApp._pending[${i}].selected = this.checked; csvApp.updateSelectionUI();"></td>
                             <td class="p-2 whitespace-nowrap text-xs">${formatDate(r.date)}</td>
                             <td class="p-2 text-xs">
                                 <div class="font-medium text-gray-800">${escapeHtml(r.payee)}</div>
@@ -2666,19 +2956,57 @@
                         </tr>`).join('');
 
                 const body = `
-                    <div class="space-y-3">
+                    <div class="space-y-2.5">
                         <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
                             <div class="flex flex-wrap gap-1.5">
                                 <span class="bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-full font-semibold">Perfil: ${escapeHtml(meta.bank)}</span>
                                 <span class="bg-gray-100 text-gray-700 px-2.5 py-1 rounded-full">Cuenta: <strong>${escapeHtml(accName)}</strong></span>
                                 <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full"><strong>${newCount}</strong> nuevas</span>
                                 ${dupCount > 0 ? `<span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full"><strong>${dupCount}</strong> dup.</span>` : ''}
+                                ${uncatCount > 0 ? `<span class="bg-slate-100 text-slate-700 px-2.5 py-1 rounded-full"><strong>${uncatCount}</strong> sin cat.</span>` : ''}
                                 ${skipCount > 0 ? `<span class="bg-red-100 text-red-800 px-2.5 py-1 rounded-full"><strong>${skipCount}</strong> omitidas</span>` : ''}
                                 ${autoCount > 0 ? `<span class="bg-emerald-50 text-emerald-700 px-2.5 py-1 rounded-full"><strong>${autoCount}</strong> auto-cat.</span>` : ''}
+                                <span id="csv-sel-count" class="bg-indigo-50 text-indigo-700 border border-indigo-200 px-2.5 py-1 rounded-full"><strong>${selCount}</strong> selec.</span>
                             </div>
-                            <div class="flex gap-1.5">
-                                <button type="button" onclick="csvApp.setAllSelected('new')" class="px-2 py-1 border rounded text-[11px] hover:bg-gray-50">Solo nuevas</button>
-                                <button type="button" onclick="csvApp.setAllSelected('none')" class="px-2 py-1 border rounded text-[11px] hover:bg-gray-50">Ninguna</button>
+                        </div>
+
+                        <!-- Selección rápida y filtros inteligentes -->
+                        <div class="bg-gray-50 border rounded-lg p-2.5 space-y-2 text-[11px]">
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span class="text-gray-500 font-semibold mr-0.5">Marcar:</span>
+                                <button type="button" onclick="csvApp.setAllSelected('new')" class="px-2 py-1 bg-white border rounded hover:bg-emerald-50 hover:border-emerald-300">Solo nuevas</button>
+                                <button type="button" onclick="csvApp.setAllSelected('dup')" class="px-2 py-1 bg-white border rounded hover:bg-amber-50 hover:border-amber-300 ${dupCount === 0 ? 'opacity-40' : ''}" ${dupCount === 0 ? 'disabled' : ''}>Solo duplicados</button>
+                                <button type="button" onclick="csvApp.setAllSelected('uncat')" class="px-2 py-1 bg-white border rounded hover:bg-slate-100 ${uncatCount === 0 ? 'opacity-40' : ''}" ${uncatCount === 0 ? 'disabled' : ''}>Sin categoría</button>
+                                <button type="button" onclick="csvApp.setAllSelected('auto')" class="px-2 py-1 bg-white border rounded hover:bg-emerald-50 ${autoCount === 0 ? 'opacity-40' : ''}" ${autoCount === 0 ? 'disabled' : ''}>Auto-cat.</button>
+                                <button type="button" onclick="csvApp.setAllSelected('all')" class="px-2 py-1 bg-white border rounded hover:bg-gray-100">Todas</button>
+                                <button type="button" onclick="csvApp.setAllSelected('none')" class="px-2 py-1 bg-white border rounded hover:bg-gray-100">Ninguna</button>
+                                <button type="button" onclick="csvApp.setAllSelected('invert')" class="px-2 py-1 bg-white border rounded hover:bg-indigo-50 hover:border-indigo-300">Invertir</button>
+                                <div class="ml-auto flex items-center gap-1">
+                                    <span class="text-gray-500">Ver:</span>
+                                    <select onchange="csvApp.setPreviewFilter(this.value)" class="border rounded px-1.5 py-1 bg-white">
+                                        <option value="all" ${viewFilter === 'all' ? 'selected' : ''}>Todas (${rows.length})</option>
+                                        <option value="selected" ${viewFilter === 'selected' ? 'selected' : ''}>Seleccionadas</option>
+                                        <option value="new" ${viewFilter === 'new' ? 'selected' : ''}>Nuevas (${newCount})</option>
+                                        <option value="dup" ${viewFilter === 'dup' ? 'selected' : ''}>Duplicados (${dupCount})</option>
+                                        <option value="uncat" ${viewFilter === 'uncat' ? 'selected' : ''}>Sin categoría (${uncatCount})</option>
+                                        <option value="auto" ${viewFilter === 'auto' ? 'selected' : ''}>Auto-cat. (${autoCount})</option>
+                                        <option value="skip" ${viewFilter === 'skip' ? 'selected' : ''}>Omitidas (${skipCount})</option>
+                                    </select>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 pt-1.5 border-t border-gray-200/70">
+                                <div class="flex items-center gap-1">
+                                    <select id="csv-sel-cat" class="border rounded px-1.5 py-1 bg-white max-w-[180px]">${selCatOpts}</select>
+                                    <button type="button" onclick="csvApp.selectByCategory(false)" class="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-semibold" title="Seleccionar solo las de esta categoría">Solo cat.</button>
+                                    <button type="button" onclick="csvApp.selectByCategory(true)" class="px-1.5 py-1 bg-white border rounded hover:bg-indigo-50 text-indigo-700 font-semibold" title="Añadir las de esta categoría a la selección">+</button>
+                                </div>
+                                <div class="flex items-center gap-1">
+                                    <input type="date" id="csv-sel-from" value="${minDate}" class="border rounded px-1.5 py-0.5 bg-white">
+                                    <span class="text-gray-400">→</span>
+                                    <input type="date" id="csv-sel-to" value="${maxDate}" class="border rounded px-1.5 py-0.5 bg-white">
+                                    <button type="button" onclick="csvApp.selectByPeriod(false)" class="px-2 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded font-semibold" title="Seleccionar solo las de este periodo">Solo periodo</button>
+                                    <button type="button" onclick="csvApp.selectByPeriod(true)" class="px-1.5 py-1 bg-white border rounded hover:bg-indigo-50 text-indigo-700 font-semibold" title="Añadir las de este periodo a la selección">+</button>
+                                </div>
                             </div>
                         </div>
 
@@ -2689,7 +3017,7 @@
                             <div><label class="text-gray-500 block mb-0.5">Col. Abono (opcional)</label><select id="csv-map-credit" onchange="csvApp.remapFromModal()" class="w-full border rounded px-1.5 py-1 bg-white">${colOpts(meta.map.creditCol, true)}</select></div>
                         </div>
 
-                        <div class="border rounded-lg overflow-x-auto max-h-[48vh]">
+                        <div class="border rounded-lg overflow-x-auto max-h-[42vh]">
                             <table class="w-full text-left">
                                 <thead class="bg-gray-50 border-b text-[11px] uppercase text-gray-500 sticky top-0">
                                     <tr><th class="p-2 w-8"></th><th class="p-2">Fecha</th><th class="p-2">Concepto</th><th class="p-2 w-44">Categoría</th><th class="p-2 text-right">Importe</th></tr>
@@ -2700,7 +3028,7 @@
                     </div>`;
                 const footer = `
                     <button onclick="ui.closeModal()" class="px-4 py-2 bg-white border rounded-lg text-sm">Cancelar</button>
-                    <button onclick="csvApp.commitImport()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Confirmar importación (${rows.filter(r => r.selected).length})</button>`;
+                    <button id="csv-commit-btn" onclick="csvApp.commitImport()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Confirmar importación (${selCount})</button>`;
                 ui.showModal('Previsualización y Mapeo CSV', body, footer, 'max-w-4xl');
             },
             commitImport: async () => {
@@ -3564,11 +3892,11 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-line text-emerald-600 mr-1.5"></i>5. Informes y Gráficos</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-line text-emerald-600 mr-1.5"></i>5. Informes y Barras de Periodo</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Filtra por <strong>Última revisión</strong>, <strong>30 días</strong>, <strong>90 días</strong>, <strong>Año actual</strong>, <strong>Todo</strong> o un rango manual de fechas.</li>
-                                        <li>Compara <strong>Ingresos vs. Gastos vs. Ahorro</strong>, el reparto por <strong>Categoría o Grupo</strong>, el <strong>Patrimonio Neto</strong> histórico y el <strong>Ritmo de Variables</strong> del mes.</li>
-                                        <li>Las etiquetas <strong>▲ +X% vs media</strong> señalan categorías cuyo ritmo mensual normalizado supera en más de un 25% su media de los últimos 6 meses.</li>
+                                        <li>Usa la <strong>barra de periodo interactiva</strong> en <em>Informes</em> y <em>Transacciones</em>: presets (<em>Última revisión, 30d, 90d, Año actual, Todo</em>), atajos de <strong>Año, Trimestre (T1–T4) y Mes</strong>, fechas manuales y una <strong>barra temporal arrastrable</strong> (centro para mover, bordes para ampliar, rueda del ratón para zoom).</li>
+                                        <li>En <em>Presupuesto</em> dispones de una <strong>barra mensual rápida</strong> (selector de año y botones <em>Ene–Dic</em> con indicador de actividad). La cabecera superior es contextual y solo muestra mes o rango donde aplica.</li>
+                                        <li>Compara <strong>Ingresos vs. Gastos vs. Ahorro</strong>, el reparto por <strong>Categoría o Grupo</strong>, el <strong>Patrimonio Neto</strong> histórico y el <strong>Ritmo de Variables</strong> del mes. Las etiquetas <strong>▲ +X% vs media</strong> señalan categorías que superan en más de un 25% su media de los últimos 6 meses.</li>
                                         <li>Exporta los datos filtrados a <strong>CSV</strong> (listo para Excel) o pulsa <strong>Imprimir / PDF</strong> para obtener un informe limpio sin barras ni botones.</li>
                                     </ul>
                                 </div>
@@ -3611,8 +3939,8 @@
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-users text-indigo-500 mr-1.5"></i>Uso compartido entre miembros</h4>
-                                    <p class="text-gray-600">Al abrir la app siempre se posiciona en el <strong>mes actual</strong>. Cuando varios miembros la usan, conviene pulsar el botón de <strong>sincronización (nube)</strong> antes de empezar a editar; los guardados rápidos se agrupan automáticamente para evitar sobrescrituras.</p>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-users text-indigo-500 mr-1.5"></i>Uso compartido y sincronización segura</h4>
+                                    <p class="text-gray-600">Al abrir la app siempre se posiciona en el <strong>mes actual</strong>. La sincronización protege cambios locales pendientes o más recientes (tanto en automático como al pulsar el botón de nube): los sube antes de descargar y, tras una importación CSV, sincroniza al instante.</p>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-1.5">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-shield-halved text-emerald-600 mr-1.5"></i>Privacidad y PIN maestro</h4>
@@ -3633,7 +3961,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.7</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.8</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -3641,7 +3969,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.7)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.8)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -3867,129 +4195,71 @@
             }
         };
 
-        // --- SUBMODULE: INFORMES Y GRÁFICOS (CHART.JS) ---
-        const reportsApp = {
-            _preset: '90d',
-            _from: '',
-            _to: '',
-            _quickYear: '',
-            _byGroup: false,
-            _charts: [],
-            _drilldownCtx: null,
-            _lastTopKeys: [],
-            _isoToDay: (iso) => {
+        // --- SHARED INTERACTIVE PERIOD & TIMELINE BAR ---
+        const periodTimeline = {
+            isoToDay: (iso) => {
                 const p = String(iso || '').split('-').map(Number);
                 if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return Math.floor(Date.now() / 86400000);
                 return Math.floor(Date.UTC(p[0], p[1] - 1, p[2]) / 86400000);
             },
-            _dayToIso: (day) => {
+            dayToIso: (day) => {
                 const d = new Date(day * 86400000);
                 return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
             },
-            _lastDayOfMonth: (year, month1) => new Date(Date.UTC(year, month1, 0)).getUTCDate(),
-            _getAvailableYears: () => {
+            lastDayOfMonth: (year, month1) => new Date(Date.UTC(year, month1, 0)).getUTCDate(),
+            monthRange: (ym) => {
+                const [y, m] = String(ym || getMonthString(new Date())).split('-').map(Number);
+                return {
+                    from: `${y}-${String(m).padStart(2, '0')}-01`,
+                    to: `${y}-${String(m).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, m)).padStart(2, '0')}`
+                };
+            },
+            getAvailableYears: (from, to) => {
                 const ys = new Set([new Date().getFullYear()]);
                 (store.data?.transactions || []).forEach(t => { if (t.date && t.date.length >= 4) ys.add(parseInt(t.date.slice(0, 4), 10)); });
-                if (reportsApp._from && reportsApp._from.length >= 4) ys.add(parseInt(reportsApp._from.slice(0, 4), 10));
-                if (reportsApp._to && reportsApp._to.length >= 4) ys.add(parseInt(reportsApp._to.slice(0, 4), 10));
+                if (from && from.length >= 4) ys.add(parseInt(from.slice(0, 4), 10));
+                if (to && to.length >= 4) ys.add(parseInt(to.slice(0, 4), 10));
                 return Array.from(ys).filter(n => !isNaN(n) && n > 1990).sort((a, b) => b - a);
             },
-            destroyCharts: () => {
-                reportsApp._charts.forEach(ch => { try { ch.destroy(); } catch {} });
-                reportsApp._charts = [];
-            },
-            setPreset: (preset) => {
-                reportsApp._preset = preset;
-                const r = analytics.getPresetRange(preset);
-                reportsApp._from = r.from;
-                reportsApp._to = r.to;
-                reportsApp._quickYear = r.to.slice(0, 4);
-                reportsApp.render();
-            },
-            setCustomRange: () => {
-                const f = document.getElementById('rep-from')?.value;
-                const t = document.getElementById('rep-to')?.value;
-                if (!f || !t || f > t) return ui.showToast('Rango de fechas inválido', 'error');
-                reportsApp._preset = 'custom';
-                reportsApp._from = f;
-                reportsApp._to = t;
-                reportsApp._quickYear = t.slice(0, 4);
-                reportsApp.render();
-            },
-            setQuickYear: (yearStr) => {
-                const y = parseInt(yearStr, 10);
-                if (!y) return;
-                reportsApp._quickYear = String(y);
-                reportsApp._preset = 'year';
-                reportsApp._from = `${y}-01-01`;
-                reportsApp._to = `${y}-12-31`;
-                reportsApp.render();
-            },
-            setQuickQuarter: (q) => {
-                const y = parseInt(document.getElementById('rep-quick-year')?.value || reportsApp._quickYear || new Date().getFullYear(), 10);
-                const mStart = (q - 1) * 3 + 1;
-                const mEnd = mStart + 2;
-                reportsApp._quickYear = String(y);
-                reportsApp._preset = `q${q}`;
-                reportsApp._from = `${y}-${String(mStart).padStart(2, '0')}-01`;
-                reportsApp._to = `${y}-${String(mEnd).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(y, mEnd)).padStart(2, '0')}`;
-                reportsApp.render();
-            },
-            setQuickMonth: (monthStr) => {
-                if (!monthStr) return;
-                const y = parseInt(document.getElementById('rep-quick-year')?.value || reportsApp._quickYear || new Date().getFullYear(), 10);
-                const m = parseInt(monthStr, 10);
-                if (!m || m < 1 || m > 12) return;
-                reportsApp._quickYear = String(y);
-                reportsApp._preset = 'month';
-                reportsApp._from = `${y}-${String(m).padStart(2, '0')}-01`;
-                reportsApp._to = `${y}-${String(m).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(y, m)).padStart(2, '0')}`;
-                reportsApp.render();
-            },
-            shiftRange: (dir) => {
-                if (!reportsApp._from || !reportsApp._to) {
-                    const r = analytics.getPresetRange(reportsApp._preset);
-                    reportsApp._from = r.from;
-                    reportsApp._to = r.to;
-                }
-                const f = reportsApp._from, t = reportsApp._to;
-                const [fy, fm, fd] = f.split('-').map(Number);
-                const [ty, tm, td] = t.split('-').map(Number);
+            shiftRange: (from, to, dir) => {
+                const [fy, fm, fd] = from.split('-').map(Number);
+                const [ty, tm, td] = to.split('-').map(Number);
                 const isFullYear = fy === ty && fm === 1 && fd === 1 && tm === 12 && td === 31;
-                const isFullQuarter = fy === ty && fd === 1 && (fm - 1) % 3 === 0 && tm === fm + 2 && td === reportsApp._lastDayOfMonth(ty, tm);
-                const isFullMonth = fy === ty && fm === tm && fd === 1 && td === reportsApp._lastDayOfMonth(ty, tm);
+                const isFullQuarter = fy === ty && fd === 1 && (fm - 1) % 3 === 0 && tm === fm + 2 && td === periodTimeline.lastDayOfMonth(ty, tm);
+                const isFullMonth = fy === ty && fm === tm && fd === 1 && td === periodTimeline.lastDayOfMonth(ty, tm);
                 if (isFullYear) {
                     const ny = fy + dir;
-                    reportsApp._from = `${ny}-01-01`;
-                    reportsApp._to = `${ny}-12-31`;
-                    reportsApp._quickYear = String(ny);
-                } else if (isFullQuarter) {
+                    return { from: `${ny}-01-01`, to: `${ny}-12-31`, quickYear: String(ny) };
+                }
+                if (isFullQuarter) {
                     const qStartDate = new Date(Date.UTC(fy, (fm - 1) + dir * 3, 1));
                     const nsy = qStartDate.getUTCFullYear();
                     const nsm = qStartDate.getUTCMonth() + 1;
                     const nem = nsm + 2;
-                    reportsApp._from = `${nsy}-${String(nsm).padStart(2, '0')}-01`;
-                    reportsApp._to = `${nsy}-${String(nem).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(nsy, nem)).padStart(2, '0')}`;
-                    reportsApp._quickYear = String(nsy);
-                } else if (isFullMonth) {
+                    return {
+                        from: `${nsy}-${String(nsm).padStart(2, '0')}-01`,
+                        to: `${nsy}-${String(nem).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(nsy, nem)).padStart(2, '0')}`,
+                        quickYear: String(nsy)
+                    };
+                }
+                if (isFullMonth) {
                     const mDate = new Date(Date.UTC(fy, (fm - 1) + dir, 1));
                     const nmy = mDate.getUTCFullYear();
                     const nmm = mDate.getUTCMonth() + 1;
-                    reportsApp._from = `${nmy}-${String(nmm).padStart(2, '0')}-01`;
-                    reportsApp._to = `${nmy}-${String(nmm).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(nmy, nmm)).padStart(2, '0')}`;
-                    reportsApp._quickYear = String(nmy);
-                } else {
-                    const fDay = reportsApp._isoToDay(f);
-                    const tDay = reportsApp._isoToDay(t);
-                    const span = Math.max(1, tDay - fDay + 1);
-                    reportsApp._from = reportsApp._dayToIso(fDay + dir * span);
-                    reportsApp._to = reportsApp._dayToIso(tDay + dir * span);
-                    reportsApp._quickYear = reportsApp._to.slice(0, 4);
-                    reportsApp._preset = 'custom';
+                    return {
+                        from: `${nmy}-${String(nmm).padStart(2, '0')}-01`,
+                        to: `${nmy}-${String(nmm).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(nmy, nmm)).padStart(2, '0')}`,
+                        quickYear: String(nmy)
+                    };
                 }
-                reportsApp.render();
+                const fDay = periodTimeline.isoToDay(from);
+                const tDay = periodTimeline.isoToDay(to);
+                const span = Math.max(1, tDay - fDay + 1);
+                const nf = periodTimeline.dayToIso(fDay + dir * span);
+                const nt = periodTimeline.dayToIso(tDay + dir * span);
+                return { from: nf, to: nt, quickYear: nt.slice(0, 4), custom: true };
             },
-            _getTimelineBounds: (from, to) => {
+            getBounds: (from, to) => {
                 const todayIso = getTodayLocalISO();
                 const txDates = (store.data?.transactions || []).map(t => t.date).filter(Boolean).sort();
                 let minIso = txDates.length > 0 ? txDates[0] : todayIso;
@@ -3997,30 +4267,25 @@
                 if (todayIso > maxIso) maxIso = todayIso;
                 if (from && from < minIso) minIso = from;
                 if (to && to > maxIso) maxIso = to;
-                // Ajustar a inicios/finales de mes completos
                 const [miny, minm] = minIso.split('-').map(Number);
                 const [maxy, maxm] = maxIso.split('-').map(Number);
-                let minDay = reportsApp._isoToDay(`${miny}-${String(minm).padStart(2, '0')}-01`);
-                let maxDay = reportsApp._isoToDay(`${maxy}-${String(maxm).padStart(2, '0')}-${String(reportsApp._lastDayOfMonth(maxy, maxm)).padStart(2, '0')}`);
-                // Asegurar al menos 6 meses de amplitud para arrastrar cómodo
-                if (maxDay - minDay < 180) {
-                    minDay = maxDay - 180;
-                }
+                let minDay = periodTimeline.isoToDay(`${miny}-${String(minm).padStart(2, '0')}-01`);
+                let maxDay = periodTimeline.isoToDay(`${maxy}-${String(maxm).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(maxy, maxm)).padStart(2, '0')}`);
+                if (maxDay - minDay < 180) minDay = maxDay - 180;
                 return { minDay, maxDay, totalDays: Math.max(1, maxDay - minDay) };
             },
-            _renderTimelineBar: (from, to) => {
-                const { minDay, maxDay, totalDays } = reportsApp._getTimelineBounds(from, to);
-                const fDay = Math.max(minDay, Math.min(maxDay, reportsApp._isoToDay(from)));
-                const tDay = Math.max(fDay, Math.min(maxDay, reportsApp._isoToDay(to)));
+            renderBar: (idPrefix, from, to) => {
+                const { minDay, maxDay, totalDays } = periodTimeline.getBounds(from, to);
+                const fDay = Math.max(minDay, Math.min(maxDay, periodTimeline.isoToDay(from)));
+                const tDay = Math.max(fDay, Math.min(maxDay, periodTimeline.isoToDay(to)));
                 const leftPct = ((fDay - minDay) / totalDays) * 100;
                 const widthPct = Math.max(1.2, ((tDay - fDay) / totalDays) * 100);
 
-                // Mini histograma de actividad
                 const buckets = 48;
                 const counts = new Array(buckets).fill(0);
                 (store.data?.transactions || []).forEach(t => {
                     if (!t.date || t.type === 'transfer') return;
-                    const d = reportsApp._isoToDay(t.date);
+                    const d = periodTimeline.isoToDay(t.date);
                     if (d < minDay || d > maxDay) return;
                     const bi = Math.min(buckets - 1, Math.floor(((d - minDay) / totalDays) * buckets));
                     counts[bi]++;
@@ -4031,7 +4296,6 @@
                     return `<div class="flex-1 rounded-t-sm ${c > 0 ? 'bg-slate-300/80' : 'bg-transparent'}" style="height:${h}%"></div>`;
                 }).join('');
 
-                // Etiquetas del eje temporal
                 const monthShort = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
                 const dMinObj = new Date(minDay * 86400000);
                 const approxMonths = totalDays / 30.44;
@@ -4040,7 +4304,7 @@
                 let ty = dMinObj.getUTCFullYear();
                 let tm = dMinObj.getUTCMonth() + 1;
                 for (let guard = 0; guard < 120; guard++) {
-                    const tickDay = reportsApp._isoToDay(`${ty}-${String(tm).padStart(2, '0')}-01`);
+                    const tickDay = periodTimeline.isoToDay(`${ty}-${String(tm).padStart(2, '0')}-01`);
                     if (tickDay > maxDay) break;
                     if (tickDay >= minDay) {
                         const pct = ((tickDay - minDay) / totalDays) * 100;
@@ -4056,16 +4320,16 @@
                 return `
                     <div class="pt-2 border-t border-gray-100">
                         <div class="flex items-center justify-between text-[10px] text-gray-400 mb-1.5 px-0.5">
-                            <span id="rep-timeline-live" class="font-medium text-gray-600"><i class="fa-solid fa-sliders text-emerald-600 mr-1"></i>${formatDate(from)} → ${formatDate(to)}</span>
+                            <span id="${idPrefix}-timeline-live" class="font-medium text-gray-600"><i class="fa-solid fa-sliders text-emerald-600 mr-1"></i>${formatDate(from)} → ${formatDate(to)}</span>
                             <span class="hidden sm:inline">Arrastra para mover · bordes para ampliar · rueda para zoom</span>
                         </div>
                         <div class="pb-4 px-0.5 select-none">
-                            <div id="rep-timeline-track"
+                            <div id="${idPrefix}-timeline-track"
                                 data-min-day="${minDay}" data-max-day="${maxDay}" data-from-day="${fDay}" data-to-day="${tDay}"
                                 class="relative h-9 bg-gray-100/90 border border-gray-200 rounded-lg overflow-visible cursor-pointer touch-none">
                                 <div class="absolute inset-0 flex items-end gap-[1px] px-0.5 rounded-lg overflow-hidden pointer-events-none">${barsHtml}</div>
                                 ${ticks.join('')}
-                                <div id="rep-timeline-win"
+                                <div id="${idPrefix}-timeline-win"
                                     data-drag="move"
                                     class="absolute top-0 bottom-0 bg-emerald-500/20 border-2 border-emerald-500 rounded-md cursor-grab active:cursor-grabbing flex items-center justify-between shadow-sm transition-colors hover:bg-emerald-500/25"
                                     style="left:${leftPct.toFixed(3)}%; width:${Math.min(100 - leftPct, widthPct).toFixed(3)}%;">
@@ -4080,9 +4344,9 @@
                         </div>
                     </div>`;
             },
-            _bindTimelineEvents: () => {
-                const track = document.getElementById('rep-timeline-track');
-                const win = document.getElementById('rep-timeline-win');
+            bindBar: ({ idPrefix, from, to, onCommit }) => {
+                const track = document.getElementById(`${idPrefix}-timeline-track`);
+                const win = document.getElementById(`${idPrefix}-timeline-win`);
                 if (!track || !win) return;
                 const minDay = parseInt(track.dataset.minDay, 10);
                 const maxDay = parseInt(track.dataset.maxDay, 10);
@@ -4094,11 +4358,11 @@
                     const widthPct = Math.max(1.2, ((tDay - fDay) / totalDays) * 100);
                     win.style.left = `${Math.max(0, Math.min(100, leftPct)).toFixed(3)}%`;
                     win.style.width = `${Math.max(1.2, Math.min(100 - leftPct, widthPct)).toFixed(3)}%`;
-                    const fIso = reportsApp._dayToIso(fDay);
-                    const tIso = reportsApp._dayToIso(tDay);
-                    const fIn = document.getElementById('rep-from');
-                    const tIn = document.getElementById('rep-to');
-                    const live = document.getElementById('rep-timeline-live');
+                    const fIso = periodTimeline.dayToIso(fDay);
+                    const tIso = periodTimeline.dayToIso(tDay);
+                    const fIn = document.getElementById(`${idPrefix}-from`);
+                    const tIn = document.getElementById(`${idPrefix}-to`);
+                    const live = document.getElementById(`${idPrefix}-timeline-live`);
                     if (fIn) fIn.value = fIso;
                     if (tIn) tIn.value = tIso;
                     if (live) live.innerHTML = `<i class="fa-solid fa-sliders text-emerald-600 mr-1"></i>${formatDate(fIso)} → ${formatDate(tIso)}`;
@@ -4158,20 +4422,13 @@
                     const nf = drag.lastF, nt = drag.lastT;
                     drag = null;
                     try { track.releasePointerCapture(e.pointerId); } catch {}
-                    const fIso = reportsApp._dayToIso(nf);
-                    const tIso = reportsApp._dayToIso(nt);
-                    if (fIso !== reportsApp._from || tIso !== reportsApp._to) {
-                        reportsApp._preset = 'custom';
-                        reportsApp._from = fIso;
-                        reportsApp._to = tIso;
-                        reportsApp._quickYear = tIso.slice(0, 4);
-                        reportsApp.render();
-                    }
+                    const fIso = periodTimeline.dayToIso(nf);
+                    const tIso = periodTimeline.dayToIso(nt);
+                    if (fIso !== from || tIso !== to) onCommit(fIso, tIso);
                 };
                 track.addEventListener('pointerup', finishDrag);
                 track.addEventListener('pointercancel', finishDrag);
 
-                // Zoom con rueda del ratón sobre la barra temporal
                 let wheelTimer = null;
                 track.addEventListener('wheel', (e) => {
                     e.preventDefault();
@@ -4190,15 +4447,103 @@
                     if (nt > maxDay) { nt = maxDay; nf = Math.max(minDay, maxDay - newSpan); }
                     applyVisual(nf, nt);
                     clearTimeout(wheelTimer);
-                    wheelTimer = setTimeout(() => {
-                        reportsApp._preset = 'custom';
-                        reportsApp._from = reportsApp._dayToIso(nf);
-                        reportsApp._to = reportsApp._dayToIso(nt);
-                        reportsApp._quickYear = reportsApp._to.slice(0, 4);
-                        reportsApp.render();
-                    }, 180);
+                    wheelTimer = setTimeout(() => onCommit(periodTimeline.dayToIso(nf), periodTimeline.dayToIso(nt)), 180);
                 }, { passive: false });
+            }
+        };
+
+        // --- SUBMODULE: INFORMES Y GRÁFICOS (CHART.JS) ---
+        const reportsApp = {
+            _preset: '90d',
+            _from: '',
+            _to: '',
+            _quickYear: '',
+            _byGroup: false,
+            _charts: [],
+            _drilldownCtx: null,
+            _lastTopKeys: [],
+            _isoToDay: periodTimeline.isoToDay,
+            _dayToIso: periodTimeline.dayToIso,
+            _lastDayOfMonth: periodTimeline.lastDayOfMonth,
+            _getAvailableYears: () => periodTimeline.getAvailableYears(reportsApp._from, reportsApp._to),
+            destroyCharts: () => {
+                reportsApp._charts.forEach(ch => { try { ch.destroy(); } catch {} });
+                reportsApp._charts = [];
             },
+            setPreset: (preset) => {
+                reportsApp._preset = preset;
+                const r = analytics.getPresetRange(preset);
+                reportsApp._from = r.from;
+                reportsApp._to = r.to;
+                reportsApp._quickYear = r.to.slice(0, 4);
+                reportsApp.render();
+            },
+            setCustomRange: () => {
+                const f = document.getElementById('rep-from')?.value;
+                const t = document.getElementById('rep-to')?.value;
+                if (!f || !t || f > t) return ui.showToast('Rango de fechas inválido', 'error');
+                reportsApp._preset = 'custom';
+                reportsApp._from = f;
+                reportsApp._to = t;
+                reportsApp._quickYear = t.slice(0, 4);
+                reportsApp.render();
+            },
+            setQuickYear: (yearStr) => {
+                const y = parseInt(yearStr, 10);
+                if (!y) return;
+                reportsApp._quickYear = String(y);
+                reportsApp._preset = 'year';
+                reportsApp._from = `${y}-01-01`;
+                reportsApp._to = `${y}-12-31`;
+                reportsApp.render();
+            },
+            setQuickQuarter: (q) => {
+                const y = parseInt(document.getElementById('rep-quick-year')?.value || reportsApp._quickYear || new Date().getFullYear(), 10);
+                const mStart = (q - 1) * 3 + 1;
+                const mEnd = mStart + 2;
+                reportsApp._quickYear = String(y);
+                reportsApp._preset = `q${q}`;
+                reportsApp._from = `${y}-${String(mStart).padStart(2, '0')}-01`;
+                reportsApp._to = `${y}-${String(mEnd).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, mEnd)).padStart(2, '0')}`;
+                reportsApp.render();
+            },
+            setQuickMonth: (monthStr) => {
+                if (!monthStr) return;
+                const y = parseInt(document.getElementById('rep-quick-year')?.value || reportsApp._quickYear || new Date().getFullYear(), 10);
+                const m = parseInt(monthStr, 10);
+                if (!m || m < 1 || m > 12) return;
+                reportsApp._quickYear = String(y);
+                reportsApp._preset = 'month';
+                reportsApp._from = `${y}-${String(m).padStart(2, '0')}-01`;
+                reportsApp._to = `${y}-${String(m).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, m)).padStart(2, '0')}`;
+                reportsApp.render();
+            },
+            shiftRange: (dir) => {
+                if (!reportsApp._from || !reportsApp._to) {
+                    const r = analytics.getPresetRange(reportsApp._preset);
+                    reportsApp._from = r.from;
+                    reportsApp._to = r.to;
+                }
+                const next = periodTimeline.shiftRange(reportsApp._from, reportsApp._to, dir);
+                reportsApp._from = next.from;
+                reportsApp._to = next.to;
+                reportsApp._quickYear = next.quickYear;
+                if (next.custom) reportsApp._preset = 'custom';
+                reportsApp.render();
+            },
+            _renderTimelineBar: (from, to) => periodTimeline.renderBar('rep', from, to),
+            _bindTimelineEvents: () => periodTimeline.bindBar({
+                idPrefix: 'rep',
+                from: reportsApp._from,
+                to: reportsApp._to,
+                onCommit: (fIso, tIso) => {
+                    reportsApp._preset = 'custom';
+                    reportsApp._from = fIso;
+                    reportsApp._to = tIso;
+                    reportsApp._quickYear = tIso.slice(0, 4);
+                    reportsApp.render();
+                }
+            }),
             toggleBreakdown: (byGroup) => {
                 reportsApp._byGroup = byGroup;
                 reportsApp.render();
