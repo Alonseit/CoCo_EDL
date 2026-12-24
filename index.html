@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.10</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.11</span>
                 </h1>
             </div>
             
@@ -1977,8 +1977,14 @@
                 const t = store.data.transactions.find(x => x.id === txId);
                 if (!t) return;
                 const isTrf = t.type === 'transfer' && t.transferAccountId;
-                const catOpts = `<option value="">-- Ingreso a Asignar / Sin cat. --</option>` +
-                    store.data.categories.map(c => `<option value="${c.id}" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                const groupIds = new Set(store.data.categoryGroups.map(g => g.id));
+                const groupedCatOpts = store.data.categoryGroups.map(g => {
+                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
+                    if (!gCats.length) return '';
+                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
+                }).join('');
+                const orphanCatOpts = store.data.categories.filter(c => !groupIds.has(c.groupId)).map(c => `<option value="${c.id}" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                const catOpts = `<option value="">-- Ingreso a Asignar / Sin cat. --</option>` + groupedCatOpts + orphanCatOpts;
                 const accOpts = (sel) => store.data.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
                 const displayAmt = isTrf ? Math.abs(Number(t.amount) || 0) : (Number(t.amount) || 0);
 
@@ -3261,7 +3267,8 @@
                             <div class="flex items-center gap-1 shrink-0">
                                 <button type="button" onclick="settingsApp.moveRule('${r.id}', -1)" ${i === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs" title="Subir prioridad"><i class="fa-solid fa-arrow-up"></i></button>
                                 <button type="button" onclick="settingsApp.moveRule('${r.id}', 1)" ${i === rules.length - 1 ? 'disabled' : ''} class="px-1.5 py-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs" title="Bajar prioridad"><i class="fa-solid fa-arrow-down"></i></button>
-                                <button type="button" onclick="settingsApp.deleteRule('${r.id}')" class="px-1.5 py-0.5 text-red-300 hover:text-red-600 text-xs ml-1" title="Eliminar regla"><i class="fa-solid fa-trash-can"></i></button>
+                                <button type="button" onclick="settingsApp.openEditRule('${r.id}')" class="px-1.5 py-0.5 text-gray-400 hover:text-emerald-600 text-xs ml-1" title="Editar regla"><i class="fa-solid fa-pen-to-square"></i></button>
+                                <button type="button" onclick="settingsApp.deleteRule('${r.id}')" class="px-1.5 py-0.5 text-red-300 hover:text-red-600 text-xs" title="Eliminar regla"><i class="fa-solid fa-trash-can"></i></button>
                             </div>
                         </div>`).join('');
 
@@ -3300,6 +3307,57 @@
                 if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
                 store.data.payeeRules.push({ id: generateId(), pattern, categoryId });
                 store.save(); app.render(); ui.showToast('Regla añadida', 'success');
+            },
+            openEditRule: (id) => {
+                const r = (store.data.payeeRules || []).find(x => x.id === id);
+                if (!r) return;
+                const groupIds = new Set(store.data.categoryGroups.map(g => g.id));
+                const groupedCatOpts = store.data.categoryGroups.map(g => {
+                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
+                    if (!gCats.length) return '';
+                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}" ${c.id === r.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
+                }).join('');
+                const orphanCatOpts = store.data.categories.filter(c => !groupIds.has(c.groupId)).map(c => `<option value="${c.id}" ${c.id === r.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                const body = `
+                    <div class="space-y-3 text-sm">
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">Texto / patrón en el concepto</label>
+                            <input type="text" id="erule-pattern" value="${escapeHtml(r.pattern)}" placeholder="Ej. MERCADONA, REPSOL" class="w-full border border-gray-300 rounded-lg p-2 text-sm font-mono focus:ring-emerald-500 focus:border-emerald-500">
+                            <p class="text-[11px] text-gray-400 mt-1">Recorta el texto para que coincida con futuros movimientos similares (sin distinguir mayúsculas ni tildes).</p>
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-500 mb-1">Categoría asignada</label>
+                            <select id="erule-cat" class="w-full border border-gray-300 rounded-lg p-2 text-sm">${groupedCatOpts}${orphanCatOpts}</select>
+                        </div>
+                    </div>`;
+                const footer = `
+                    <button onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cancelar</button>
+                    <button onclick="settingsApp.saveEditRule('${r.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Guardar cambios</button>`;
+                ui.showModal('Editar Regla de Auto-categorización', body, footer);
+                setTimeout(() => {
+                    const inp = document.getElementById('erule-pattern');
+                    if (inp) {
+                        inp.focus();
+                        inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') settingsApp.saveEditRule(r.id); });
+                    }
+                }, 50);
+            },
+            saveEditRule: (id) => {
+                const list = store.data.payeeRules || [];
+                const r = list.find(x => x.id === id);
+                if (!r) return;
+                const pattern = (document.getElementById('erule-pattern')?.value || '').trim();
+                const categoryId = document.getElementById('erule-cat')?.value || '';
+                if (!pattern || !categoryId) return ui.showToast('Indica un texto y una categoría', 'error');
+                const normNew = engine.normalizePayee(pattern);
+                const dup = list.some(x => x.id !== id && engine.normalizePayee(x.pattern) === normNew);
+                if (dup) return ui.showToast('Ya existe otra regla con ese mismo texto', 'error');
+                r.pattern = pattern;
+                r.categoryId = categoryId;
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast('Regla actualizada', 'success');
             },
             deleteRule: (id) => {
                 store.data.payeeRules = (store.data.payeeRules || []).filter(r => r.id !== id);
@@ -3953,7 +4011,7 @@
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, categoría, <em>Solo sin categoría</em> o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
-                                        <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría, cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
+                                        <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría (<strong>agrupadas por grupo</strong>), cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
                                     </ul>
                                 </div>
@@ -3970,7 +4028,7 @@
                                         <li><strong>Variable (Absorbe):</strong> ej. Supermercado. Si sobran 30 € este mes, el próximo auto-asignar solo añade lo que falte para llegar a la meta.</li>
                                         <li><strong>Fijo (No absorbe):</strong> ej. Alquiler o Internet. Cada mes asigna la cuota fija completa.</li>
                                         <li><strong>Acumulativo / Objetivo con fecha:</strong> ej. Seguro anual o Vacaciones. Va sumando mes a mes y calcula cuánto aportar según los meses restantes.</li>
-                                        <li><strong>Alias familiar y Reglas:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) que funcionan sin distinguir mayúsculas ni tildes.</li>
+                                        <li><strong>Alias familiar y Reglas editables:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) que funcionan sin distinguir mayúsculas ni tildes. Puedes <strong>editar (<i class="fa-solid fa-pen-to-square"></i>)</strong> el texto o la categoría de cualquier regla existente (ideal tras crear una regla desde un movimiento completo) y reordenar su prioridad con <code>↑ / ↓</code>.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -4043,7 +4101,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.10</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.11</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -4051,7 +4109,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.10)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.11)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
