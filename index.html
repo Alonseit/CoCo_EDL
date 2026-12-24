@@ -72,14 +72,14 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.8</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.9</span>
                 </h1>
             </div>
             
-            <div id="nav-month-selector" class="hidden items-center gap-2 sm:gap-4">
-                <button onclick="app.prevMonth()" class="p-2 hover:bg-gray-100 rounded-full" title="Mes anterior"><i class="fa-solid fa-chevron-left"></i></button>
-                <span id="current-month-display" class="font-semibold text-sm sm:text-lg w-24 sm:w-32 text-center">...</span>
-                <button onclick="app.nextMonth()" class="p-2 hover:bg-gray-100 rounded-full" title="Mes siguiente"><i class="fa-solid fa-chevron-right"></i></button>
+            <div id="nav-month-selector" class="hidden items-center gap-1 sm:gap-2">
+                <button id="nav-period-prev" onclick="app.prevPeriod()" class="p-2 hover:bg-gray-100 rounded-full text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed" title="Anterior"><i class="fa-solid fa-chevron-left"></i></button>
+                <button type="button" id="current-month-display" onclick="app.onHeaderPeriodClick()" class="font-semibold text-xs sm:text-sm md:text-base min-w-[7.5rem] px-2.5 py-1 rounded-lg hover:bg-gray-100 transition-colors text-center whitespace-nowrap">...</button>
+                <button id="nav-period-next" onclick="app.nextPeriod()" class="p-2 hover:bg-gray-100 rounded-full text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed" title="Siguiente"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
 
             <div class="flex items-center gap-1 sm:gap-2">
@@ -545,7 +545,9 @@
                                 console.warn('localStorage lleno al guardar copia sincronizada:', qe);
                             }
                             
-                            app.initPostData();
+                            const isInitialSync = !app._initialSyncDone;
+                            app._initialSyncDone = true;
+                            app.initPostData(isInitialSync);
                             app.render();
                             
                             if (!silent) ui.showToast("Sincronización completada", "success");
@@ -1210,7 +1212,7 @@
             init: async () => {
                 await store.init();
             },
-            initPostData: () => {
+            initPostData: (forceCurrentMonth = false) => {
                 if (store.data) {
                     if (!store.data.expectedIncome) store.data.expectedIncome = {};
                     if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
@@ -1218,9 +1220,17 @@
                     if (!Array.isArray(store.data.recurringItems)) store.data.recurringItems = [];
                     if (!store.data.settings) store.data.settings = {};
                     store.data.settings.schemaVersion = 3;
-                    // Al abrir la app, posicionarse siempre en el mes actual (sin alterar histórico ni lastReconciled)
-                    if (!app._monthInitialized) {
-                        store.data.settings.currentMonth = getMonthString(new Date());
+                    // Al abrir la app, posicionarse siempre en el mes real actual (sin alterar histórico ni lastReconciled)
+                    if (forceCurrentMonth || !app._monthInitialized) {
+                        const nowMonth = getMonthString(new Date());
+                        store.data.settings.currentMonth = nowMonth;
+                        if (app._txFilter) {
+                            app._txFilter.month = '__current__';
+                            app._txFilter.from = '';
+                            app._txFilter.to = '';
+                            app._txFilter.preset = 'month';
+                            app._txFilter.quickYear = nowMonth.slice(0, 4);
+                        }
                         app._monthInitialized = true;
                     }
                     // Adaptación retroactiva
@@ -1296,7 +1306,7 @@
                     wrap.classList.remove('flex');
                     return;
                 }
-                const monthNames = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                const monthNames = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
                 const fmtMonth = (ym) => {
                     const p = String(ym || '').split('-');
                     return p.length === 2 ? `${monthNames[parseInt(p[1], 10) - 1] || p[1]} ${p[0]}` : ym;
@@ -1312,8 +1322,8 @@
                         reportsApp._from = r.from;
                         reportsApp._to = r.to;
                     }
-                    disp.innerText = `${formatDate(reportsApp._from)} → ${formatDate(reportsApp._to)}`;
-                    disp.title = 'Rango activo en Informes (pulsa para ajustar)';
+                    disp.innerText = periodTimeline.formatLabel(reportsApp._from, reportsApp._to);
+                    disp.title = `Informes: ${formatDate(reportsApp._from)} → ${formatDate(reportsApp._to)} (pulsa para ajustar)`;
                     disp.classList.remove('cursor-default', 'hover:bg-transparent');
                     disp.classList.add('cursor-pointer', 'hover:bg-gray-100');
                     if (prevBtn) prevBtn.title = 'Periodo anterior';
@@ -1330,8 +1340,8 @@
                         if (prevBtn) { prevBtn.disabled = true; prevBtn.title = ''; }
                         if (nextBtn) { nextBtn.disabled = true; nextBtn.title = ''; }
                     } else if (f.month === 'range' && f.from && f.to) {
-                        disp.innerText = `${formatDate(f.from)} → ${formatDate(f.to)}`;
-                        disp.title = 'Rango activo en Transacciones (pulsa para ajustar)';
+                        disp.innerText = periodTimeline.formatLabel(f.from, f.to);
+                        disp.title = `Transacciones: ${formatDate(f.from)} → ${formatDate(f.to)} (pulsa para ajustar)`;
                         if (prevBtn) prevBtn.title = 'Periodo anterior';
                         if (nextBtn) nextBtn.title = 'Periodo siguiente';
                     } else {
@@ -1806,74 +1816,85 @@
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
+            applyTxRange: (fv, tv, preset = 'custom') => {
+                const f = app._txFilter;
+                const fullM = periodTimeline.getFullMonth(fv, tv);
+                if (fullM) {
+                    store.data.settings.currentMonth = fullM;
+                    f.month = '__current__';
+                    f.preset = 'month';
+                    f.from = '';
+                    f.to = '';
+                    f.quickYear = fullM.slice(0, 4);
+                } else {
+                    f.month = 'range';
+                    f.preset = preset;
+                    f.from = fv;
+                    f.to = tv;
+                    f.quickYear = tv.slice(0, 4);
+                }
+                app.updateHeaderPeriodSelector();
+                app.renderAdminTransactions();
+            },
             setTxCustomRange: () => {
                 const fv = document.getElementById('tx-from')?.value;
                 const tv = document.getElementById('tx-to')?.value;
                 if (!fv || !tv || fv > tv) return ui.showToast('Rango de fechas inválido', 'error');
-                const f = app._txFilter;
-                f.month = 'range';
-                f.preset = 'custom';
-                f.from = fv;
-                f.to = tv;
-                f.quickYear = tv.slice(0, 4);
-                app.updateHeaderPeriodSelector();
-                app.renderAdminTransactions();
+                app.applyTxRange(fv, tv, 'custom');
             },
             setTxQuickYear: (yearStr) => {
                 const y = parseInt(yearStr, 10);
                 if (!y) return;
-                const f = app._txFilter;
-                f.month = 'range';
-                f.preset = 'year';
-                f.quickYear = String(y);
-                f.from = `${y}-01-01`;
-                f.to = `${y}-12-31`;
-                app.updateHeaderPeriodSelector();
-                app.renderAdminTransactions();
+                app.applyTxRange(`${y}-01-01`, `${y}-12-31`, 'year');
             },
             setTxQuickQuarter: (q) => {
                 const y = parseInt(document.getElementById('tx-quick-year')?.value || app._txFilter.quickYear || store.data.settings.currentMonth.slice(0, 4), 10);
                 const mS = (q - 1) * 3 + 1, mE = mS + 2;
-                const f = app._txFilter;
-                f.month = 'range';
-                f.preset = `q${q}`;
-                f.quickYear = String(y);
-                f.from = `${y}-${String(mS).padStart(2, '0')}-01`;
-                f.to = `${y}-${String(mE).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, mE)).padStart(2, '0')}`;
-                app.updateHeaderPeriodSelector();
-                app.renderAdminTransactions();
+                app.applyTxRange(
+                    `${y}-${String(mS).padStart(2, '0')}-01`,
+                    `${y}-${String(mE).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, mE)).padStart(2, '0')}`,
+                    `q${q}`
+                );
             },
             setTxQuickMonth: (monthStr) => {
                 if (!monthStr) return;
                 const y = parseInt(document.getElementById('tx-quick-year')?.value || app._txFilter.quickYear || store.data.settings.currentMonth.slice(0, 4), 10);
                 const m = parseInt(monthStr, 10);
                 if (!m || m < 1 || m > 12) return;
-                const f = app._txFilter;
-                f.month = 'range';
-                f.preset = 'month';
-                f.quickYear = String(y);
-                f.from = `${y}-${String(m).padStart(2, '0')}-01`;
-                f.to = `${y}-${String(m).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, m)).padStart(2, '0')}`;
-                app.updateHeaderPeriodSelector();
-                app.renderAdminTransactions();
+                const ym = `${y}-${String(m).padStart(2, '0')}`;
+                const r = periodTimeline.monthRange(ym);
+                app.applyTxRange(r.from, r.to, 'month');
             },
             shiftTxRange: (dir) => {
-                const f = app._txFilter;
                 const cur = app.getTxActiveRange();
                 const next = periodTimeline.shiftRange(cur.from, cur.to, dir);
-                f.month = 'range';
-                f.from = next.from;
-                f.to = next.to;
-                f.quickYear = next.quickYear;
-                if (next.custom) f.preset = 'custom';
-                app.updateHeaderPeriodSelector();
-                app.renderAdminTransactions();
+                app.applyTxRange(next.from, next.to, next.custom ? 'custom' : (app._txFilter.preset || 'custom'));
             },
             setTxFilter: (key, val) => {
-                app._txFilter[key] = val;
                 if (key === 'month') {
-                    if (val === 'all') { app._txFilter.preset = 'all'; app._txFilter.from = ''; app._txFilter.to = ''; }
-                    else if (val !== 'range') { app._txFilter.preset = 'month'; app._txFilter.from = ''; app._txFilter.to = ''; }
+                    if (val === 'all') {
+                        app._txFilter.month = 'all';
+                        app._txFilter.preset = 'all';
+                        app._txFilter.from = '';
+                        app._txFilter.to = '';
+                    } else if (val === '__current__') {
+                        app._txFilter.month = '__current__';
+                        app._txFilter.preset = 'month';
+                        app._txFilter.from = '';
+                        app._txFilter.to = '';
+                        app._txFilter.quickYear = store.data.settings.currentMonth.slice(0, 4);
+                    } else if (val && val !== 'range' && /^\d{4}-\d{2}$/.test(val)) {
+                        store.data.settings.currentMonth = val;
+                        app._txFilter.month = '__current__';
+                        app._txFilter.preset = 'month';
+                        app._txFilter.from = '';
+                        app._txFilter.to = '';
+                        app._txFilter.quickYear = val.slice(0, 4);
+                    } else {
+                        app._txFilter.month = val;
+                    }
+                } else {
+                    app._txFilter[key] = val;
                 }
                 if (key === 'cat' && val && val !== '__uncat__') app._txFilter.uncatOnly = false;
                 if (key === 'uncatOnly' && val) app._txFilter.cat = '';
@@ -1881,7 +1902,8 @@
                 app.renderAdminTransactions();
             },
             clearTxFilter: () => {
-                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false };
+                const nowM = getMonthString(new Date());
+                app._txFilter = { q: '', acc: '', cat: '', month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false };
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
@@ -2186,7 +2208,7 @@
                 const monthFilterOpts =
                     `<option value="__current__" ${f.month === '__current__' ? 'selected' : ''}>Mes activo (${currentM})</option>` +
                     `<option value="all" ${f.month === 'all' ? 'selected' : ''}>Todos los meses</option>` +
-                    (f.month === 'range' ? `<option value="range" selected>Rango (${formatDate(txFrom)} → ${formatDate(txTo)})</option>` : '') +
+                    (f.month === 'range' ? `<option value="range" selected>${escapeHtml(periodTimeline.formatLabel(txFrom, txTo))}</option>` : '') +
                     monthsList.map(m => `<option value="${m}" ${m === f.month ? 'selected' : ''}>${m}</option>`).join('');
 
                 const txPeriodCollapsed = ui.isCollapsed('tx_period');
@@ -2363,15 +2385,7 @@
                         idPrefix: 'tx',
                         from: txFrom,
                         to: txTo,
-                        onCommit: (fIso, tIso) => {
-                            app._txFilter.month = 'range';
-                            app._txFilter.preset = 'custom';
-                            app._txFilter.from = fIso;
-                            app._txFilter.to = tIso;
-                            app._txFilter.quickYear = tIso.slice(0, 4);
-                            app.updateHeaderPeriodSelector();
-                            app.renderAdminTransactions();
-                        }
+                        onCommit: (fIso, tIso) => app.applyTxRange(fIso, tIso, 'custom')
                     });
                 }
             },
@@ -3961,7 +3975,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.8</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.9</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -3969,7 +3983,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.8)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.9)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -4213,6 +4227,29 @@
                     from: `${y}-${String(m).padStart(2, '0')}-01`,
                     to: `${y}-${String(m).padStart(2, '0')}-${String(periodTimeline.lastDayOfMonth(y, m)).padStart(2, '0')}`
                 };
+            },
+            getFullMonth: (from, to) => {
+                if (!from || !to) return '';
+                const [fy, fm, fd] = from.split('-').map(Number);
+                const [ty, tm, td] = to.split('-').map(Number);
+                if (fy === ty && fm === tm && fd === 1 && td === periodTimeline.lastDayOfMonth(ty, tm)) {
+                    return `${fy}-${String(fm).padStart(2, '0')}`;
+                }
+                return '';
+            },
+            formatLabel: (from, to) => {
+                if (!from || !to) return '';
+                const monthNamesFull = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+                const [fy, fm, fd] = from.split('-').map(Number);
+                const [ty, tm, td] = to.split('-').map(Number);
+                if (fy === ty && fm === 1 && fd === 1 && tm === 12 && td === 31) return `${fy}`;
+                if (fy === ty && fd === 1 && (fm - 1) % 3 === 0 && tm === fm + 2 && td === periodTimeline.lastDayOfMonth(ty, tm)) {
+                    return `T${Math.floor((fm - 1) / 3) + 1} ${fy}`;
+                }
+                if (fy === ty && fm === tm && fd === 1 && td === periodTimeline.lastDayOfMonth(ty, tm)) {
+                    return `${monthNamesFull[fm - 1] || fm} ${fy}`;
+                }
+                return `${formatDate(from)} → ${formatDate(to)}`;
             },
             getAvailableYears: (from, to) => {
                 const ys = new Set([new Date().getFullYear()]);
