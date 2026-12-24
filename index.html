@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.11</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.12</span>
                 </h1>
             </div>
             
@@ -809,62 +809,62 @@
             {
                 name: 'Gastos de Vivienda',
                 categories: [
-                    { name: 'Alquiler/Hipoteca', type: 'fixed', target: 1000, patterns: ['hipoteca', 'alquiler', 'mdpromoven'] },
-                    { name: 'Electricidad', type: 'fixed', target: 90, patterns: ['pepe energy', 'electricidad'] },
-                    { name: 'Agua', type: 'fixed', target: 40, patterns: ['aigues de barcelona', 'agua'] },
-                    { name: 'Internet y Móvil', type: 'fixed', target: 50, patterns: ['pepephone', 'pepe mobile', 'telefonos'] },
-                    { name: 'Seguros', type: 'fixed', target: 180, patterns: ['adeslas', 'caser', 'allianz', 'helvetia', 'seguros'] },
-                    { name: 'Mantenimiento Hogar', type: 'sinking', target: 60, patterns: ['climacat', 'aquatec'] }
+                    { name: 'Alquiler/Hipoteca', type: 'fixed', target: 1000, aliases: ['hipoteca', 'alquiler', 'vivienda', 'renta'], patterns: ['hipoteca', 'alquiler', 'mdpromoven'] },
+                    { name: 'Electricidad', type: 'fixed', target: 90, aliases: ['luz', 'energia', 'electrica', 'suministro luz', 'iberdrola', 'endesa', 'naturgy'], patterns: ['pepe energy', 'electricidad'] },
+                    { name: 'Agua', type: 'fixed', target: 40, aliases: ['agua', 'suministro agua'], patterns: ['aigues de barcelona', 'agua'] },
+                    { name: 'Internet y Móvil', type: 'fixed', target: 50, aliases: ['internet', 'movil', 'telefono', 'telefonia', 'fibra', 'adsl', 'wifi', 'datos'], patterns: ['pepephone', 'pepe mobile', 'telefonos'] },
+                    { name: 'Seguros', type: 'fixed', target: 180, aliases: ['seguro', 'poliza', 'seguros'], patterns: ['adeslas', 'caser', 'allianz', 'helvetia', 'seguros'] },
+                    { name: 'Mantenimiento Hogar', type: 'sinking', target: 60, aliases: ['hogar', 'casa', 'mantenimiento', 'reparaciones', 'comunidad', 'ferreteria'], patterns: ['climacat', 'aquatec'] }
                 ]
             },
             {
                 name: 'Diario',
                 categories: [
-                    { name: 'Supermercado', type: 'variable', target: 500, patterns: ['aldi', 'condis', 'gossol 35', 'mercadona', 'bon area', 'carrefour', 'dia ', 'froiz', 'alimerka', 'eroski', 'lupa', 'bm princesa', 'rewe', 'billa', 'alcampo', 'guissona', 'foodland', 'safa market'] },
-                    { name: 'Panadería y Cafetería', type: 'variable', target: 120, patterns: ['cafe veina', 'vivari', 'macxipa', 'el fornet', 'cafe 31', 'starbucks', 'starbuks', 'brooklyn cafe', 'panet', 'volcan dorado', 'forn san ruf', 'goodnews', 'dulces turcos', 'bomboneria', 'casa mira', 'schaefers', 'der mann', 'honigkrone'] },
-                    { name: 'Farmacia y Salud', type: 'variable', target: 60, patterns: ['farmacia', 'fcia.', 'apotheke'] },
-                    { name: 'Peluquería y Cuidado', type: 'variable', target: 50, patterns: ['barberia', 'peluqueria', 'macho sports barber', 'hello nails'] }
+                    { name: 'Supermercado', type: 'variable', target: 500, aliases: ['supermercado', 'super', 'compra', 'compras super', 'alimentacion', 'comida'], patterns: ['aldi', 'condis', 'gossol 35', 'mercadona', 'bon area', 'carrefour', 'dia ', 'froiz', 'alimerka', 'eroski', 'lupa', 'bm princesa', 'rewe', 'billa', 'alcampo', 'guissona', 'foodland', 'safa market'] },
+                    { name: 'Panadería y Cafetería', type: 'variable', target: 120, aliases: ['panaderia', 'cafeteria', 'cafe', 'desayuno', 'desayunos', 'merienda', 'pan', 'bolleria'], patterns: ['cafe veina', 'vivari', 'macxipa', 'el fornet', 'cafe 31', 'starbucks', 'starbuks', 'brooklyn cafe', 'panet', 'volcan dorado', 'forn san ruf', 'goodnews', 'dulces turcos', 'bomboneria', 'casa mira', 'schaefers', 'der mann', 'honigkrone'] },
+                    { name: 'Farmacia y Salud', type: 'variable', target: 60, aliases: ['farmacia', 'salud', 'medico', 'medicina', 'dentista', 'optica', 'clinica'], patterns: ['farmacia', 'fcia.', 'apotheke'] },
+                    { name: 'Peluquería y Cuidado', type: 'variable', target: 50, aliases: ['peluqueria', 'barberia', 'estetica', 'cuidado personal', 'higiene', 'cosmetica'], patterns: ['barberia', 'peluqueria', 'macho sports barber', 'hello nails'] }
                 ]
             },
             {
                 name: 'Transporte y Viajes',
                 categories: [
-                    { name: 'Tren y Avión', type: 'variable', target: 220, patterns: ['iryo', 'renfe', 'vueling', 'db vertrieb', 'db reisezentrum', 'aena', 'gate gourmet'] },
-                    { name: 'Transporte Público y Taxi', type: 'variable', target: 80, patterns: ['tmb app', 'metro barcelona', 'metro de madrid', 'fgc', 'app crtm', 'emt-madrid', 'cabify', 'taxi', 'tussam', 'bvg', 's-bahn', 'dresdner verkehr', 'muenchner'] },
-                    { name: 'Combustible y Peajes', type: 'variable', target: 150, patterns: ['benzinera', 'rausan', 'seitt', 'vasco aragonesa', 'castellana de autopistas', 'esclatoil', 'moeve', 'alfa energy', 'sidamon', 'cedipsa', 'area 103', 'plenergy', 'petroprix', 'buho gas', 'monegros', 'gallur'] },
-                    { name: 'Parking', type: 'variable', target: 45, patterns: ['parking', 'parq.', 'madrid movilidad', 'blinkay', 'pk carrer', 'indigo ciutat'] },
-                    { name: 'Coche (ITV y Taller)', type: 'sinking', target: 80, patterns: ['itv', 'taller reparacio', 'lavado suave', 'rquer'] },
-                    { name: 'Hoteles y Alojamiento', type: 'sinking', target: 200, patterns: ['aparto suittes', 'muralto', 'hotel', 'airbnb', 'apartamentos real', 'nuwave'] }
+                    { name: 'Tren y Avión', type: 'variable', target: 220, aliases: ['tren', 'avion', 'vuelos', 'billetes', 'viajes'], patterns: ['iryo', 'renfe', 'vueling', 'db vertrieb', 'db reisezentrum', 'aena', 'gate gourmet'] },
+                    { name: 'Transporte Público y Taxi', type: 'variable', target: 80, aliases: ['transporte publico', 'transporte', 'metro', 'bus', 'autobus', 'taxi', 'vtc', 'uber', 'cabify', 'abono transporte'], patterns: ['tmb app', 'metro barcelona', 'metro de madrid', 'fgc', 'app crtm', 'emt-madrid', 'cabify', 'taxi', 'tussam', 'bvg', 's-bahn', 'dresdner verkehr', 'muenchner'] },
+                    { name: 'Combustible y Peajes', type: 'variable', target: 150, aliases: ['gasolina', 'combustible', 'carburante', 'gasoil', 'diesel', 'peaje', 'peajes', 'autopista', 'repostaje'], patterns: ['benzinera', 'rausan', 'seitt', 'vasco aragonesa', 'castellana de autopistas', 'esclatoil', 'moeve', 'alfa energy', 'sidamon', 'cedipsa', 'area 103', 'plenergy', 'petroprix', 'buho gas', 'monegros', 'gallur'] },
+                    { name: 'Parking', type: 'variable', target: 45, aliases: ['parking', 'aparcamiento', 'garaje', 'zona azul', 'zona verde'], patterns: ['parking', 'parq.', 'madrid movilidad', 'blinkay', 'pk carrer', 'indigo ciutat'] },
+                    { name: 'Coche (ITV y Taller)', type: 'sinking', target: 80, aliases: ['coche', 'vehiculo', 'auto', 'taller', 'itv', 'mantenimiento coche', 'lavado', 'revision coche'], patterns: ['itv', 'taller reparacio', 'lavado suave', 'rquer'] },
+                    { name: 'Hoteles y Alojamiento', type: 'sinking', target: 200, aliases: ['hotel', 'hoteles', 'alojamiento', 'apartamento', 'vacaciones', 'reserva'], patterns: ['aparto suittes', 'muralto', 'hotel', 'airbnb', 'apartamentos real', 'nuwave'] }
                 ]
             },
             {
                 name: 'Ocio y Restauración',
                 categories: [
-                    { name: 'Restaurantes y Bares', type: 'variable', target: 250, patterns: ['restaurante', 'restaurant', 'el lagar', 'lagar-madrid', 'kfc', 'pintxolari', 'casa paco', 'casa mono', 'casa telmo', 'alt heidelberg', 'catering', 'ribs', 'taberna', 'la mafia', 'pizzeria', 'la garnacha', 'la tasca', 'el lloc', 'maku', 'goin', 'chalito', 'cultura hostelera', 'trebol', 'brief atocha', 'dry martini', 'la pomarada', 'bistro', 'wirtshaus', 'lungomare', 'ballhaus', 'munchies', 'kebap'] },
-                    { name: 'Cine, Cultura y Música', type: 'variable', target: 90, patterns: ['cine', 'cinesa', 'mooby', 'tibidabo', 'screenbox', 'museum', 'museen', 'schloesserland', 'weisse flotte', 'camera musicae', 'audenis', 'hazen', 'orquesta', 'vip district'] }
+                    { name: 'Restaurantes y Bares', type: 'variable', target: 250, aliases: ['restaurante', 'restaurantes', 'bares', 'bar', 'cenas', 'comidas fuera', 'tapas', 'salir a comer', 'restauracion'], patterns: ['restaurante', 'restaurant', 'el lagar', 'lagar-madrid', 'kfc', 'pintxolari', 'casa paco', 'casa mono', 'casa telmo', 'alt heidelberg', 'catering', 'ribs', 'taberna', 'la mafia', 'pizzeria', 'la garnacha', 'la tasca', 'el lloc', 'maku', 'goin', 'chalito', 'cultura hostelera', 'trebol', 'brief atocha', 'dry martini', 'la pomarada', 'bistro', 'wirtshaus', 'lungomare', 'ballhaus', 'munchies', 'kebap'] },
+                    { name: 'Cine, Cultura y Música', type: 'variable', target: 90, aliases: ['cine', 'cultura', 'musica', 'conciertos', 'teatro', 'museos', 'entradas', 'ocio'], patterns: ['cine', 'cinesa', 'mooby', 'tibidabo', 'screenbox', 'museum', 'museen', 'schloesserland', 'weisse flotte', 'camera musicae', 'audenis', 'hazen', 'orquesta', 'vip district'] }
                 ]
             },
             {
                 name: 'Compras y Tecnología',
                 categories: [
-                    { name: 'Grandes Almacenes y Hogar', type: 'variable', target: 220, patterns: ['el corte ingles', 'amazon', 'ikea', 'bazar', 'abacus', 'culinarium', 'estilografia', 'tecnologia', 'arbitrade', 'estupendu'] },
-                    { name: 'Ropa y Calzado', type: 'variable', target: 100, patterns: ['zara', 'primark', 'hm es', 'foot locker', 'decathlon'] },
-                    { name: 'Software y Suscripciones', type: 'fixed', target: 30, patterns: ['microsoft', 'google one', 'google*google'] }
+                    { name: 'Grandes Almacenes y Hogar', type: 'variable', target: 220, aliases: ['grandes almacenes', 'amazon', 'ikea', 'compras', 'bazar', 'electronica', 'tecnologia', 'regalos'], patterns: ['el corte ingles', 'amazon', 'ikea', 'bazar', 'abacus', 'culinarium', 'estilografia', 'tecnologia', 'arbitrade', 'estupendu'] },
+                    { name: 'Ropa y Calzado', type: 'variable', target: 100, aliases: ['ropa', 'calzado', 'zapatos', 'moda', 'vestuario'], patterns: ['zara', 'primark', 'hm es', 'foot locker', 'decathlon'] },
+                    { name: 'Software y Suscripciones', type: 'fixed', target: 30, aliases: ['software', 'suscripciones', 'suscripcion', 'streaming', 'netflix', 'spotify', 'cloud', 'apps', 'digital'], patterns: ['microsoft', 'google one', 'google*google'] }
                 ]
             },
             {
                 name: 'Educación, Profesional e Impuestos',
                 categories: [
-                    { name: 'Educación e Idiomas', type: 'fixed', target: 500, patterns: ['st peter', 'estudios reglados', 'hanyu trainlang'] },
-                    { name: 'Cuotas Profesionales', type: 'fixed', target: 40, patterns: ['cuota profesional', 'colegio de ingenieros'] },
-                    { name: 'Impuestos y Tasas', type: 'sinking', target: 150, patterns: ['impuestos', 'irpf', 'ajuntament', 'ayto madrid', 'taxdown', 'spriu'] },
-                    { name: 'Comisiones Bancarias', type: 'fixed', target: 10, patterns: ['comisiones cuenta'] }
+                    { name: 'Educación e Idiomas', type: 'fixed', target: 500, aliases: ['educacion', 'colegio', 'escuela', 'idiomas', 'academia', 'libros', 'universidad', 'formacion', 'clases'], patterns: ['st peter', 'estudios reglados', 'hanyu trainlang'] },
+                    { name: 'Cuotas Profesionales', type: 'fixed', target: 40, aliases: ['cuota profesional', 'colegio profesional', 'cuotas', 'autonomo'], patterns: ['cuota profesional', 'colegio de ingenieros'] },
+                    { name: 'Impuestos y Tasas', type: 'sinking', target: 150, aliases: ['impuestos', 'tasas', 'irpf', 'ibi', 'ayuntamiento', 'hacienda', 'multas', 'tributos'], patterns: ['impuestos', 'irpf', 'ajuntament', 'ayto madrid', 'taxdown', 'spriu'] },
+                    { name: 'Comisiones Bancarias', type: 'fixed', target: 10, aliases: ['comisiones', 'banco', 'gastos bancarios', 'comision'], patterns: ['comisiones cuenta'] }
                 ]
             },
             {
                 name: 'Ahorro e Inversión',
                 categories: [
-                    { name: 'Ahorro e Inversión', type: 'sinking', target: 300, patterns: ['revolut', 'bitstamp', 'interactive brokers'] }
+                    { name: 'Ahorro e Inversión', type: 'sinking', target: 300, aliases: ['ahorro', 'inversion', 'invertir', 'fondos', 'etf', 'bolsa', 'fondo emergencia', 'hucha', 'cripto'], patterns: ['revolut', 'bitstamp', 'interactive brokers'] }
                 ]
             }
         ];
@@ -2075,7 +2075,7 @@
                     if (saveRule && categoryId) {
                         if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
                         const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === engine.normalizePayee(payee));
-                        if (!exists) store.data.payeeRules.push({ id: generateId(), pattern: payee, categoryId });
+                        if (!exists) store.data.payeeRules.push({ id: generateId(), pattern: payee, categoryId, createdAt: Date.now() });
                     }
                 }
                 if (cleared) store.data.settings.lastReconciled = getTodayLocalISO();
@@ -3164,6 +3164,9 @@
                                 </div>
                                 <div class="flex flex-wrap items-center gap-2">
                                     ${toggleAllGrpsBtn}
+                                    <button type="button" onclick="settingsApp.openConsolidateModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg text-sm shadow-sm transition" title="Fusionar categorías duplicadas y autoasignar según la estructura unificada">
+                                        <i class="fa-solid fa-layer-group mr-1.5"></i>Unificar y Autoasignar
+                                    </button>
                                     <button type="button" onclick="settingsApp.openBlueprintModal()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-3.5 py-2 rounded-lg text-sm shadow-sm transition">
                                         <i class="fa-solid fa-wand-magic-sparkles mr-1.5"></i>Plantilla sugerida
                                     </button>
@@ -3252,17 +3255,28 @@
                 // --- REGLAS DE AUTO-CATEGORIZACIÓN ---
                 const rules = store.data.payeeRules || [];
                 const rulesCollapsed = ui.isCollapsed('settings_rules');
-                const catOpts = store.data.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+                const grpIdsSet = new Set(store.data.categoryGroups.map(g => g.id));
+                const catOpts = store.data.categoryGroups.map(g => {
+                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
+                    if (!gCats.length) return '';
+                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
+                }).join('') + store.data.categories.filter(c => !grpIdsSet.has(c.groupId)).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
                 const idx = engine.getIndex();
+                const rulesSort = settingsApp._rulesSort || { by: '', dir: 'asc' };
+                const sortArrow = (k) => rulesSort.by === k ? (rulesSort.dir === 'asc' ? ' ↑' : ' ↓') : '';
+                const sortBtnCls = (k) => `px-2 py-1 rounded-md text-[11px] font-medium transition ${rulesSort.by === k ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-600 hover:bg-gray-100'}`;
                 const rulesList = rules.length === 0
                     ? `<div class="text-xs text-gray-400 italic py-2">Sin reglas todavía. Añade una (ej. "MERCADONA" → Supermercado) para auto-categorizar CSV y movimientos manuales.</div>`
-                    : rules.map((r, i) => `
+                    : rules.map((r, i) => {
+                        const dateBadge = r.createdAt ? `<span class="text-[10px] text-gray-400 hidden sm:inline">${new Date(r.createdAt).toLocaleDateString('es-ES')}</span>` : '';
+                        return `
                         <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm gap-2">
                             <div class="flex items-center gap-2 flex-wrap min-w-0">
                                 <span class="text-[10px] font-bold text-gray-400 w-5 text-right shrink-0">${i + 1}.</span>
                                 <span class="font-mono text-xs bg-gray-100 px-2 py-0.5 rounded">${escapeHtml(r.pattern)}</span>
                                 <i class="fa-solid fa-arrow-right text-[10px] text-gray-400"></i>
                                 <span class="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded text-xs font-medium">${escapeHtml(idx.categoryMap[r.categoryId]?.name || 'Categoría eliminada')}</span>
+                                ${dateBadge}
                             </div>
                             <div class="flex items-center gap-1 shrink-0">
                                 <button type="button" onclick="settingsApp.moveRule('${r.id}', -1)" ${i === 0 ? 'disabled' : ''} class="px-1.5 py-0.5 text-gray-400 hover:text-indigo-600 disabled:opacity-30 disabled:cursor-not-allowed text-xs" title="Subir prioridad"><i class="fa-solid fa-arrow-up"></i></button>
@@ -3270,7 +3284,8 @@
                                 <button type="button" onclick="settingsApp.openEditRule('${r.id}')" class="px-1.5 py-0.5 text-gray-400 hover:text-emerald-600 text-xs ml-1" title="Editar regla"><i class="fa-solid fa-pen-to-square"></i></button>
                                 <button type="button" onclick="settingsApp.deleteRule('${r.id}')" class="px-1.5 py-0.5 text-red-300 hover:text-red-600 text-xs" title="Eliminar regla"><i class="fa-solid fa-trash-can"></i></button>
                             </div>
-                        </div>`).join('');
+                        </div>`;
+                    }).join('');
 
                 html += `
                     <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
@@ -3284,11 +3299,19 @@
                                 <p class="text-xs text-gray-500">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente. Si coincide con dos reglas, <strong>gana la primera de la lista</strong>.</p>
                                 <button type="button" onclick="settingsApp.openRuleSuggestions()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold shrink-0"><i class="fa-solid fa-sparkles mr-1"></i>Sugerir reglas</button>
                             </div>
-                            <div class="flex flex-col sm:flex-row gap-2 mb-4">
+                            <div class="flex flex-col sm:flex-row gap-2 mb-3">
                                 <input type="text" id="rule-pattern" placeholder="Texto en concepto (ej. REPSOL, MERCADONA)" class="border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1">
                                 <select id="rule-cat" class="border border-gray-300 rounded-lg px-3 py-2 text-sm sm:w-52">${catOpts || '<option value="">Sin categorías</option>'}</select>
                                 <button onclick="settingsApp.addRule()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm font-medium shrink-0">Añadir regla</button>
                             </div>
+                            ${rules.length > 1 ? `
+                            <div class="flex flex-wrap items-center gap-1.5 mb-3 pb-2.5 border-b border-gray-100 text-[11px]">
+                                <span class="text-gray-500 mr-0.5"><i class="fa-solid fa-arrow-down-wide-short mr-1"></i>Ordenar por:</span>
+                                <button type="button" onclick="settingsApp.sortRules('pattern')" class="${sortBtnCls('pattern')}">Nombre${sortArrow('pattern')}</button>
+                                <button type="button" onclick="settingsApp.sortRules('category')" class="${sortBtnCls('category')}">Categoría${sortArrow('category')}</button>
+                                <button type="button" onclick="settingsApp.sortRules('createdAt')" class="${sortBtnCls('createdAt')}">Fecha de creación${sortArrow('createdAt')}</button>
+                                <span class="text-[10px] text-gray-400 ml-auto hidden sm:inline">El orden define la prioridad</span>
+                            </div>` : ''}
                             <div class="divide-y divide-gray-50">${rulesList}</div>
                         </div>`}
                     </div>
@@ -3305,7 +3328,7 @@
                 const categoryId = document.getElementById('rule-cat')?.value || '';
                 if (!pattern || !categoryId) return ui.showToast('Indica un texto y una categoría', 'error');
                 if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
-                store.data.payeeRules.push({ id: generateId(), pattern, categoryId });
+                store.data.payeeRules.push({ id: generateId(), pattern, categoryId, createdAt: Date.now() });
                 store.save(); app.render(); ui.showToast('Regla añadida', 'success');
             },
             openEditRule: (id) => {
@@ -3373,6 +3396,282 @@
                 store.save();
                 app.render();
             },
+            _rulesSort: { by: '', dir: 'asc' },
+            sortRules: (by) => {
+                const list = store.data.payeeRules;
+                if (!Array.isArray(list) || list.length < 2) return;
+                const prev = settingsApp._rulesSort || { by: '', dir: 'asc' };
+                const dir = prev.by === by ? (prev.dir === 'asc' ? 'desc' : 'asc') : (by === 'createdAt' ? 'desc' : 'asc');
+                settingsApp._rulesSort = { by, dir };
+                store.pushUndo('Ordenar reglas');
+                const idx = engine.getIndex();
+                const origOrder = new Map(list.map((r, i) => [r, i]));
+                const mul = dir === 'asc' ? 1 : -1;
+                list.sort((a, b) => {
+                    if (by === 'pattern') {
+                        return mul * engine.normalizePayee(a.pattern).localeCompare(engine.normalizePayee(b.pattern), 'es');
+                    }
+                    if (by === 'category') {
+                        const ca = engine.normalizePayee(idx.categoryMap[a.categoryId]?.name || 'zzz');
+                        const cb = engine.normalizePayee(idx.categoryMap[b.categoryId]?.name || 'zzz');
+                        const cmp = ca.localeCompare(cb, 'es');
+                        if (cmp !== 0) return mul * cmp;
+                        return engine.normalizePayee(a.pattern).localeCompare(engine.normalizePayee(b.pattern), 'es');
+                    }
+                    if (by === 'createdAt') {
+                        const ta = Number(a.createdAt) || 0;
+                        const tb = Number(b.createdAt) || 0;
+                        if (ta !== tb) return mul * (ta - tb);
+                        return mul * ((origOrder.get(a) || 0) - (origOrder.get(b) || 0));
+                    }
+                    return 0;
+                });
+                store.save();
+                app.render();
+                const label = by === 'pattern' ? 'nombre' : (by === 'category' ? 'categoría' : 'fecha de creación');
+                ui.showToast(`Reglas ordenadas por ${label} (${dir === 'asc' ? 'ascendente' : 'descendente'})`, 'info');
+            },
+            _findBlueprintMatch: (catName) => {
+                const norm = engine.normalizePayee;
+                const n = norm(catName);
+                if (!n) return null;
+                // 1. Coincidencia exacta de nombre
+                for (const bpGrp of CATEGORY_BLUEPRINT) {
+                    for (const bpCat of bpGrp.categories) {
+                        if (norm(bpCat.name) === n) return { groupName: bpGrp.name, bpCat, exact: true };
+                    }
+                }
+                // 2. Coincidencia exacta de alias
+                for (const bpGrp of CATEGORY_BLUEPRINT) {
+                    for (const bpCat of bpGrp.categories) {
+                        if ((bpCat.aliases || []).some(a => norm(a) === n)) return { groupName: bpGrp.name, bpCat, exact: false };
+                    }
+                }
+                // 3. Coincidencia parcial de alias (palabra >= 4 chars)
+                for (const bpGrp of CATEGORY_BLUEPRINT) {
+                    for (const bpCat of bpGrp.categories) {
+                        const hit = (bpCat.aliases || []).some(a => {
+                            const na = norm(a);
+                            return na.length >= 4 && (n.includes(na) || na.includes(n));
+                        });
+                        if (hit) return { groupName: bpGrp.name, bpCat, exact: false };
+                    }
+                }
+                return null;
+            },
+            openConsolidateModal: () => {
+                const norm = engine.normalizePayee;
+                const cats = store.data.categories || [];
+                const grpMap = Object.fromEntries((store.data.categoryGroups || []).map(g => [g.id, g.name]));
+                const txCounts = {};
+                (store.data.transactions || []).forEach(t => { if (t.categoryId) txCounts[t.categoryId] = (txCounts[t.categoryId] || 0) + 1; });
+                const ruleCounts = {};
+                (store.data.payeeRules || []).forEach(r => { if (r.categoryId) ruleCounts[r.categoryId] = (ruleCounts[r.categoryId] || 0) + 1; });
+
+                const bpOptions = CATEGORY_BLUEPRINT.map(g =>
+                    `<optgroup label="${escapeHtml(g.name)}">${g.categories.map(c => `<option value="${escapeHtml(g.name + '||' + c.name)}">${escapeHtml(c.name)}</option>`).join('')}</optgroup>`
+                ).join('');
+
+                let proposedCount = 0;
+                const rows = cats.map(c => {
+                    const match = settingsApp._findBlueprintMatch(c.name);
+                    const curGrp = grpMap[c.groupId] || 'Sin grupo';
+                    const sameExact = match && match.exact && norm(curGrp) === norm(match.groupName);
+                    const defaultVal = (match && !sameExact) ? `${match.groupName}||${match.bpCat.name}` : '__keep__';
+                    if (defaultVal !== '__keep__') proposedCount++;
+
+                    const actionBadge = sameExact
+                        ? `<span class="text-[10px] text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded font-semibold">✓ Al día</span>`
+                        : (match
+                            ? `<span class="text-[10px] ${match.exact ? 'text-indigo-700 bg-indigo-50' : 'text-amber-700 bg-amber-50'} px-1.5 py-0.5 rounded font-semibold">${match.exact ? 'Mover grupo' : 'Posible duplicado'}</span>`
+                            : `<span class="text-[10px] text-gray-500 bg-gray-100 px-1.5 py-0.5 rounded">Personalizada</span>`);
+
+                    const opts = `<option value="__keep__" ${defaultVal === '__keep__' ? 'selected' : ''}>Mantener actual</option>` +
+                        CATEGORY_BLUEPRINT.map(g =>
+                            `<optgroup label="${escapeHtml(g.name)}">${g.categories.map(bc => {
+                                const val = `${g.name}||${bc.name}`;
+                                return `<option value="${escapeHtml(val)}" ${val === defaultVal ? 'selected' : ''}>→ ${escapeHtml(bc.name)}</option>`;
+                            }).join('')}</optgroup>`
+                        ).join('');
+
+                    return `<tr class="${sameExact ? 'text-gray-400' : (match ? 'bg-amber-50/40' : '')}">
+                        <td class="p-2 text-xs">
+                            <div class="font-medium ${sameExact ? 'text-gray-500' : 'text-gray-900'}">${escapeHtml(c.name)}</div>
+                            <div class="text-[10px] text-gray-400">${escapeHtml(curGrp)} · ${txCounts[c.id] || 0} mvtos · ${ruleCounts[c.id] || 0} reglas</div>
+                        </td>
+                        <td class="p-2 whitespace-nowrap">${actionBadge}</td>
+                        <td class="p-2">
+                            <select data-cat-id="${c.id}" class="cons-target border rounded px-2 py-1 text-xs bg-white w-full">${opts}</select>
+                        </td>
+                    </tr>`;
+                }).join('');
+
+                const uncatCount = (store.data.transactions || []).filter(t => t.type !== 'transfer' && !t.categoryId).length;
+                const body = `<div class="space-y-3">
+                    <div class="text-xs text-gray-600 bg-emerald-50 border border-emerald-100 rounded-xl p-3 leading-relaxed">
+                        Unifica tus categorías actuales y las de la plantilla (por ejemplo, <strong>Gasolina → Combustible y Peajes</strong>, <strong>Luz → Electricidad</strong>) en una sola estructura coherente.
+                        Se actualizan automáticamente <strong>movimientos, reglas (sin duplicados), asignaciones del presupuesto y recurrentes</strong>. Se guarda snapshot para <strong>Deshacer</strong>.
+                        <div class="mt-1.5 font-semibold text-emerald-800">${proposedCount} cambio${proposedCount === 1 ? '' : 's'} sugerido${proposedCount === 1 ? '' : 's'} · ${uncatCount} movimiento${uncatCount === 1 ? '' : 's'} sin categoría</div>
+                    </div>
+                    <div class="border rounded-lg overflow-x-auto max-h-[45vh]">
+                        <table class="w-full text-left">
+                            <thead class="bg-gray-50 border-b text-[11px] uppercase text-gray-500 sticky top-0">
+                                <tr><th class="p-2">Categoría actual</th><th class="p-2 w-32">Estado</th><th class="p-2 w-56">Destino en estructura única</th></tr>
+                            </thead>
+                            <tbody class="divide-y divide-gray-100">${rows || '<tr><td colspan="3" class="p-4 text-center text-xs text-gray-400">No hay categorías todavía.</td></tr>'}</tbody>
+                        </table>
+                    </div>
+                    <div class="flex flex-col sm:flex-row gap-2 text-xs">
+                        <label class="flex items-center gap-2 bg-gray-50 border rounded-lg px-3 py-2 cursor-pointer flex-1">
+                            <input type="checkbox" id="cons-add-rules" checked class="text-emerald-600">
+                            <span>Añadir reglas de la plantilla que falten</span>
+                        </label>
+                        <label class="flex items-center gap-2 bg-gray-50 border rounded-lg px-3 py-2 cursor-pointer flex-1">
+                            <input type="checkbox" id="cons-auto-assign" checked class="text-emerald-600">
+                            <span>Autoasignar movimientos sin categoría al terminar</span>
+                        </label>
+                    </div>
+                </div>`;
+                const footer = `
+                    <button type="button" onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-xs font-semibold">Cancelar</button>
+                    <button type="button" onclick="settingsApp.applyConsolidation()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold">Aplicar unificación y autoasignar</button>`;
+                ui.showModal('Unificar Categorías y Autoasignar', body, footer, 'max-w-3xl');
+            },
+            applyConsolidation: () => {
+                const norm = engine.normalizePayee;
+                const selects = Array.from(document.querySelectorAll('.cons-target'));
+                const addRules = !!document.getElementById('cons-add-rules')?.checked;
+                const autoAssign = !!document.getElementById('cons-auto-assign')?.checked;
+
+                store.pushUndo('Unificar categorías y reglas');
+                if (!Array.isArray(store.data.categoryGroups)) store.data.categoryGroups = [];
+                if (!Array.isArray(store.data.categories)) store.data.categories = [];
+                if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
+                if (!store.data.allocations) store.data.allocations = {};
+
+                const ensureGroup = (gName) => {
+                    let g = store.data.categoryGroups.find(x => norm(x.name) === norm(gName));
+                    if (!g) {
+                        g = { id: generateId(), name: gName };
+                        store.data.categoryGroups.push(g);
+                    }
+                    return g;
+                };
+                const ensureBpCat = (gName, cName) => {
+                    const g = ensureGroup(gName);
+                    let c = store.data.categories.find(x => norm(x.name) === norm(cName));
+                    if (!c) {
+                        const bpGrp = CATEGORY_BLUEPRINT.find(bg => norm(bg.name) === norm(gName));
+                        const bpCat = bpGrp?.categories.find(bc => norm(bc.name) === norm(cName));
+                        c = { id: generateId(), groupId: g.id, name: cName, type: bpCat?.type || 'variable', target: bpCat?.target || 0 };
+                        store.data.categories.push(c);
+                    } else {
+                        c.groupId = g.id;
+                    }
+                    return c;
+                };
+
+                let mergedCats = 0, movedCats = 0, updatedTx = 0, updatedRules = 0, dedupedRules = 0;
+                const removedCatIds = new Set();
+
+                for (const sel of selects) {
+                    const srcId = sel.dataset.catId;
+                    const targetKey = sel.value;
+                    if (!srcId || !targetKey || targetKey === '__keep__') continue;
+                    const srcCat = store.data.categories.find(c => c.id === srcId);
+                    if (!srcCat) continue;
+                    const [tGrpName, tCatName] = targetKey.split('||');
+                    const dstCat = ensureBpCat(tGrpName, tCatName);
+
+                    if (srcCat.id === dstCat.id) {
+                        const dstGrp = ensureGroup(tGrpName);
+                        if (srcCat.groupId !== dstGrp.id) { srcCat.groupId = dstGrp.id; movedCats++; }
+                        continue;
+                    }
+
+                    // Fusionar transacciones
+                    (store.data.transactions || []).forEach(t => {
+                        if (t.categoryId === srcCat.id) { t.categoryId = dstCat.id; updatedTx++; }
+                    });
+                    // Fusionar reglas
+                    (store.data.payeeRules || []).forEach(r => {
+                        if (r.categoryId === srcCat.id) { r.categoryId = dstCat.id; updatedRules++; }
+                    });
+                    // Fusionar asignaciones mensuales del presupuesto
+                    Object.keys(store.data.allocations || {}).forEach(m => {
+                        const allocM = store.data.allocations[m];
+                        if (allocM && allocM[srcCat.id] !== undefined) {
+                            allocM[dstCat.id] = roundMoney((Number(allocM[dstCat.id]) || 0) + (Number(allocM[srcCat.id]) || 0));
+                            delete allocM[srcCat.id];
+                        }
+                    });
+                    // Fusionar recurrentes del asesor
+                    (store.data.recurringItems || []).forEach(item => {
+                        if (item.categoryId === srcCat.id) item.categoryId = dstCat.id;
+                    });
+                    // Si el destino no tiene meta y el origen sí, conservarla
+                    if ((!dstCat.target || Number(dstCat.target) === 0) && Number(srcCat.target) > 0) {
+                        dstCat.target = srcCat.target;
+                    }
+                    removedCatIds.add(srcCat.id);
+                    mergedCats++;
+                }
+
+                if (removedCatIds.size > 0) {
+                    store.data.categories = store.data.categories.filter(c => !removedCatIds.has(c.id));
+                }
+
+                // Añadir reglas de la plantilla que falten apuntando a las categorías unificadas
+                let addedRules = 0;
+                if (addRules) {
+                    for (const bpGrp of CATEGORY_BLUEPRINT) {
+                        for (const bpCat of bpGrp.categories) {
+                            const cat = store.data.categories.find(c => norm(c.name) === norm(bpCat.name));
+                            if (!cat) continue;
+                            for (const pat of (bpCat.patterns || [])) {
+                                const np = norm(pat);
+                                if (!np) continue;
+                                if (!store.data.payeeRules.some(r => norm(r.pattern) === np)) {
+                                    store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: cat.id, createdAt: Date.now() });
+                                    addedRules++;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Deduplicar reglas por patrón normalizado (conservando la primera por prioridad) y quitar huérfanas
+                const validCatIds = new Set(store.data.categories.map(c => c.id));
+                const seenPats = new Set();
+                store.data.payeeRules = store.data.payeeRules.filter(r => {
+                    if (!validCatIds.has(r.categoryId)) { dedupedRules++; return false; }
+                    const np = norm(r.pattern);
+                    if (!np || seenPats.has(np)) { dedupedRules++; return false; }
+                    seenPats.add(np);
+                    return true;
+                });
+
+                // Eliminar grupos vacíos que ya no tengan categorías
+                const usedGrpIds = new Set(store.data.categories.map(c => c.groupId));
+                store.data.categoryGroups = store.data.categoryGroups.filter(g => usedGrpIds.has(g.id));
+
+                // Autoasignar movimientos sin categoría
+                engine.invalidateCache();
+                let autoAssigned = 0;
+                if (autoAssign) {
+                    store.data.transactions.forEach(t => {
+                        if (t.type !== 'transfer' && !t.categoryId) {
+                            const sug = engine.suggestCategory(t.payee);
+                            if (sug) { t.categoryId = sug; autoAssigned++; }
+                        }
+                    });
+                }
+
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast(`Unificación lista: ${mergedCats} fusionadas, ${movedCats} movidas, ${updatedRules} reglas actualizadas, ${autoAssigned} mvtos autoasignados`, 'success');
+            },
             openBlueprintModal: () => {
                 const norm = engine.normalizePayee;
                 const existingGrpNames = new Set((store.data.categoryGroups || []).map(g => norm(g.name)));
@@ -3410,7 +3709,7 @@
 
                 const body = `<div class="space-y-4">
                     <div class="text-xs text-gray-600 bg-indigo-50/70 border border-indigo-100 rounded-xl p-3 leading-relaxed">
-                        Esta plantilla añade únicamente lo que falta (<strong>no borra ni sobrescribe</strong> tus grupos, categorías ni reglas actuales):
+                        Esta plantilla añade únicamente lo que falta (<strong>no borra ni sobrescribe</strong> tus grupos, categorías ni reglas actuales; si tienes duplicados usa <em>Unificar y Autoasignar</em>):
                         <div class="mt-1.5 flex flex-wrap gap-3 font-semibold text-indigo-800">
                             <span>+${newGrps} grupo${newGrps === 1 ? '' : 's'}</span>
                             <span>+${newCats} categoría${newCats === 1 ? '' : 's'}</span>
@@ -3445,6 +3744,10 @@
                     for (const bpCat of bpGrp.categories) {
                         let cat = store.data.categories.find(c => norm(c.name) === norm(bpCat.name));
                         if (!cat) {
+                            // Evitar duplicar si ya existe un alias equivalente (ej. Gasolina ↔ Combustible y Peajes)
+                            cat = store.data.categories.find(c => (bpCat.aliases || []).some(a => norm(a) === norm(c.name)));
+                        }
+                        if (!cat) {
                             cat = { id: generateId(), groupId: grp.id, name: bpCat.name, type: bpCat.type, target: bpCat.target || 0 };
                             store.data.categories.push(cat);
                             addedCats++;
@@ -3454,7 +3757,7 @@
                             if (!np) continue;
                             const exists = store.data.payeeRules.some(r => norm(r.pattern) === np);
                             if (!exists) {
-                                store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: cat.id });
+                                store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: cat.id, createdAt: Date.now() });
                                 addedRules++;
                             }
                         }
@@ -3538,7 +3841,7 @@
                 const normPat = engine.normalizePayee(pattern);
                 const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === normPat);
                 if (!exists) {
-                    store.data.payeeRules.push({ id: generateId(), pattern, categoryId });
+                    store.data.payeeRules.push({ id: generateId(), pattern, categoryId, createdAt: Date.now() });
                 }
 
                 let appliedCount = 0;
@@ -3899,7 +4202,7 @@
                             const pat = t.payee.trim();
                             const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === engine.normalizePayee(pat));
                             if (pat && !exists) {
-                                store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: catId });
+                                store.data.payeeRules.push({ id: generateId(), pattern: pat, categoryId: catId, createdAt: Date.now() });
                                 newRules++;
                             }
                         }
@@ -4028,7 +4331,8 @@
                                         <li><strong>Variable (Absorbe):</strong> ej. Supermercado. Si sobran 30 € este mes, el próximo auto-asignar solo añade lo que falte para llegar a la meta.</li>
                                         <li><strong>Fijo (No absorbe):</strong> ej. Alquiler o Internet. Cada mes asigna la cuota fija completa.</li>
                                         <li><strong>Acumulativo / Objetivo con fecha:</strong> ej. Seguro anual o Vacaciones. Va sumando mes a mes y calcula cuánto aportar según los meses restantes.</li>
-                                        <li><strong>Alias familiar y Reglas editables:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) que funcionan sin distinguir mayúsculas ni tildes. Puedes <strong>editar (<i class="fa-solid fa-pen-to-square"></i>)</strong> el texto o la categoría de cualquier regla existente (ideal tras crear una regla desde un movimiento completo) y reordenar su prioridad con <code>↑ / ↓</code>.</li>
+                                        <li><strong>Alias familiar y Reglas editables/ordenables:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) sin distinguir mayúsculas ni tildes. Puedes <strong>editar (<i class="fa-solid fa-pen-to-square"></i>)</strong> el texto o la categoría, <strong>ordenarlas por nombre, categoría o fecha de creación</strong> y ajustar la prioridad con <code>↑ / ↓</code>.</li>
+                                        <li><strong>Unificar y Autoasignar:</strong> en <em>Ajustes y Reglas</em>, pulsa <strong>Unificar y Autoasignar</strong> para fusionar categorías duplicadas (ej. <em>Gasolina → Combustible y Peajes</em>, <em>Luz → Electricidad</em>) en una estructura única coherente, actualizando automáticamente <strong>movimientos, reglas (sin duplicados), asignaciones del presupuesto y recurrentes</strong> (con soporte de <em>Deshacer</em>).</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -4101,7 +4405,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.11</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.12</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -4109,7 +4413,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.11)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.12)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
