@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.17</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.18</span>
                 </h1>
             </div>
             
@@ -2560,7 +2560,10 @@
                                 <input type="checkbox" ${f.excludeTransfers ? 'checked' : ''} onchange="app.setTxFilter('excludeTransfers', this.checked)"> Ocultar ⇄
                             </label>
                             ${(f.q || f.acc || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.excludeTransfers || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
-                            <button onclick="app.applyRulesToExisting()" class="ml-auto px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
+                            <div class="ml-auto flex items-center gap-1.5">
+                                <button type="button" onclick="transferAuditApp.open()" class="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg font-semibold whitespace-nowrap" title="Analizar coherencia de transferencias internas y emparejar entradas/salidas"><i class="fa-solid fa-scale-balanced mr-1"></i>Analizar ⇄</button>
+                                <button onclick="app.applyRulesToExisting()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
+                            </div>
                         </div>
                         ${selectedCatChipsHtml}
                         ${bulkBar}
@@ -3306,6 +3309,439 @@
                 if (!store._isDirty() && !store._needsReupload) {
                     ui.showToast(`${chosen.length} transacciones importadas y sincronizadas`, "success");
                 }
+            }
+        };
+
+        // --- SUBMODULE: AUDITORÍA Y EMPAREJAMIENTO DE TRANSFERENCIAS INTERNAS ---
+        const transferAuditApp = {
+            _toleranceDays: 3,
+            _showOk: false,
+            _findings: [],
+            _selectedIds: new Set(),
+            _dayDiff: (a, b) => {
+                if (!a || !b) return Infinity;
+                const d1 = periodTimeline.isoToDay(a);
+                const d2 = periodTimeline.isoToDay(b);
+                return Math.abs(d1 - d2);
+            },
+            _hasTransferKeyword: (payee) => {
+                const n = engine.normalizePayee(payee || '');
+                return /(traspaso|transferencia|transfer\b|top[\s-]?up|recarga|revolut|sepa|swift|wire|entre cuentas|a cuenta propia|de cuenta propia)/.test(n);
+            },
+            open: () => {
+                transferAuditApp._selectedIds = new Set();
+                transferAuditApp.analyze(true);
+                transferAuditApp.renderModal();
+            },
+            setTolerance: (val) => {
+                const n = Math.max(0, Math.min(14, parseInt(val, 10) || 0));
+                transferAuditApp._toleranceDays = n;
+                transferAuditApp._selectedIds = new Set();
+                transferAuditApp.analyze(true);
+                transferAuditApp.renderModal();
+            },
+            toggleShowOk: () => {
+                transferAuditApp._showOk = !transferAuditApp._showOk;
+                transferAuditApp.renderModal();
+            },
+            toggleSelect: (findingId, checked) => {
+                if (checked) transferAuditApp._selectedIds.add(findingId);
+                else transferAuditApp._selectedIds.delete(findingId);
+                transferAuditApp._updateBatchBtn();
+            },
+            _updateBatchBtn: () => {
+                const cnt = transferAuditApp._findings.filter(f => f.fixable && transferAuditApp._selectedIds.has(f.id)).length;
+                const btn = document.getElementById('ta-fix-selected-btn');
+                if (btn) {
+                    btn.textContent = `Corregir seleccionados (${cnt})`;
+                    btn.disabled = cnt === 0;
+                }
+            },
+            analyze: (autoSelectIssues = false) => {
+                const tol = transferAuditApp._toleranceDays;
+                const txs = store.data?.transactions || [];
+                const accMap = Object.fromEntries((store.data?.accounts || []).map(a => [a.id, a]));
+                const findings = [];
+                const usedTxIds = new Set();
+
+                const transfers = txs.filter(t => t.type === 'transfer');
+                const standards = txs.filter(t => t.type !== 'transfer');
+
+                // 1. Revisar transferencias ya marcadas
+                const validTransfers = [];
+                for (let i = 0; i < transfers.length; i++) {
+                    const tr = transfers[i];
+                    const mag = roundMoney(Math.abs(Number(tr.amount) || 0));
+                    const badAcc = !tr.transferAccountId || !accMap[tr.accountId] || !accMap[tr.transferAccountId] || tr.accountId === tr.transferAccountId || mag === 0;
+                    if (badAcc) {
+                        findings.push({
+                            id: `broken_${tr.id}`,
+                            level: 'issue',
+                            kind: 'transfer_broken',
+                            fixable: true,
+                            primaryId: tr.id,
+                            title: 'Transferencia incompleta o inválida',
+                            detail: `${formatDate(tr.date)} · ${tr.payee || 'Sin concepto'} · ${formatCurrency(mag)} (${!accMap[tr.transferAccountId] ? 'sin cuenta destino válida' : (tr.accountId === tr.transferAccountId ? 'origen y destino iguales' : 'importe 0')})`,
+                            actionLabel: 'Convertir a normal'
+                        });
+                        continue;
+                    }
+                    if (tr.categoryId) {
+                        findings.push({
+                            id: `cat_${tr.id}`,
+                            level: 'issue',
+                            kind: 'transfer_has_cat',
+                            fixable: true,
+                            primaryId: tr.id,
+                            title: 'Transferencia con categoría asignada',
+                            detail: `${formatDate(tr.date)} · ${accMap[tr.accountId].name} → ${accMap[tr.transferAccountId].name} · ${formatCurrency(mag)}`,
+                            actionLabel: 'Quitar categoría'
+                        });
+                    }
+                    validTransfers.push(tr);
+                }
+
+                // 2. Detectar transferencias duplicadas entre sí
+                const seenDupPairs = new Set();
+                for (let i = 0; i < validTransfers.length; i++) {
+                    const a = validTransfers[i];
+                    if (usedTxIds.has(a.id)) continue;
+                    const magA = roundMoney(Math.abs(Number(a.amount) || 0));
+                    for (let j = i + 1; j < validTransfers.length; j++) {
+                        const b = validTransfers[j];
+                        if (usedTxIds.has(b.id)) continue;
+                        const magB = roundMoney(Math.abs(Number(b.amount) || 0));
+                        const sameDir = a.accountId === b.accountId && a.transferAccountId === b.transferAccountId;
+                        const diff = transferAuditApp._dayDiff(a.date, b.date);
+                        if (sameDir && Math.abs(magA - magB) < 0.005 && diff <= tol && !seenDupPairs.has(`${a.id}|${b.id}`)) {
+                            seenDupPairs.add(`${a.id}|${b.id}`);
+                            usedTxIds.add(b.id);
+                            findings.push({
+                                id: `duptr_${b.id}`,
+                                level: 'issue',
+                                kind: 'dup_transfer',
+                                fixable: true,
+                                primaryId: a.id,
+                                removeId: b.id,
+                                title: 'Transferencia interna duplicada',
+                                detail: `${accMap[a.accountId].name} → ${accMap[a.transferAccountId].name} · ${formatCurrency(magA)} (${formatDate(a.date)} y ${formatDate(b.date)}, Δ${diff}d)`,
+                                actionLabel: 'Eliminar duplicada'
+                            });
+                        }
+                    }
+                }
+
+                // 3. Detectar "patas" estándar duplicadas junto a una transferencia ya existente
+                const activeTransfers = validTransfers.filter(t => !usedTxIds.has(t.id));
+                const okTransfers = [];
+                for (const tr of activeTransfers) {
+                    const mag = roundMoney(Math.abs(Number(tr.amount) || 0));
+                    const dupLegs = standards.filter(s => {
+                        if (usedTxIds.has(s.id)) return false;
+                        const sAmt = roundMoney(Number(s.amount) || 0);
+                        const diff = transferAuditApp._dayDiff(tr.date, s.date);
+                        if (diff > tol || Math.abs(Math.abs(sAmt) - mag) >= 0.005) return false;
+                        return (s.accountId === tr.transferAccountId && sAmt > 0) || (s.accountId === tr.accountId && sAmt < 0);
+                    });
+                    if (dupLegs.length === 1) {
+                        const leg = dupLegs[0];
+                        usedTxIds.add(leg.id);
+                        const diff = transferAuditApp._dayDiff(tr.date, leg.date);
+                        findings.push({
+                            id: `dupleg_${tr.id}_${leg.id}`,
+                            level: 'issue',
+                            kind: 'dup_standard_leg',
+                            fixable: true,
+                            primaryId: tr.id,
+                            removeId: leg.id,
+                            title: 'Movimiento duplicado junto a transferencia existente',
+                            detail: `Ya existe ⇄ ${accMap[tr.accountId].name} → ${accMap[tr.transferAccountId].name} (${formatDate(tr.date)}, ${formatCurrency(mag)}) y sobra ${formatDate(leg.date)} "${leg.payee}" en ${accMap[leg.accountId]?.name || '—'} (${formatCurrency(leg.amount)}, Δ${diff}d)`,
+                            actionLabel: 'Eliminar duplicado'
+                        });
+                    } else if (dupLegs.length > 1) {
+                        dupLegs.forEach(leg => {
+                            usedTxIds.add(leg.id);
+                            findings.push({
+                                id: `amb_leg_${tr.id}_${leg.id}`,
+                                level: 'doubt',
+                                kind: 'dup_standard_leg',
+                                fixable: true,
+                                primaryId: tr.id,
+                                removeId: leg.id,
+                                title: 'Posible duplicado (varios candidatos)',
+                                detail: `Transferencia ⇄ ${accMap[tr.accountId].name} → ${accMap[tr.transferAccountId].name} (${formatDate(tr.date)}, ${formatCurrency(mag)}) coincide con ${formatDate(leg.date)} "${leg.payee}" (${formatCurrency(leg.amount)})`,
+                                actionLabel: 'Eliminar este'
+                            });
+                        });
+                    } else {
+                        okTransfers.push(tr);
+                    }
+                }
+
+                // 4. Emparejar movimientos estándar opuestos en cuentas distintas (salidas vs entradas)
+                const remStandards = standards.filter(s => !usedTxIds.has(s.id) && accMap[s.accountId] && roundMoney(Math.abs(Number(s.amount) || 0)) > 0);
+                const outflows = remStandards.filter(s => Number(s.amount) < 0);
+                const inflows = remStandards.filter(s => Number(s.amount) > 0);
+
+                // Construir candidatos de emparejamiento exacto por importe y fecha
+                const outCandidates = new Map();
+                const inCandidates = new Map();
+                for (const out of outflows) {
+                    const mag = roundMoney(Math.abs(Number(out.amount) || 0));
+                    const matches = inflows.filter(inc => {
+                        if (inc.accountId === out.accountId) return false;
+                        const incMag = roundMoney(Number(inc.amount) || 0);
+                        if (Math.abs(incMag - mag) >= 0.005) return false;
+                        return transferAuditApp._dayDiff(out.date, inc.date) <= tol;
+                    });
+                    if (matches.length > 0) {
+                        outCandidates.set(out.id, matches);
+                        matches.forEach(inc => {
+                            if (!inCandidates.has(inc.id)) inCandidates.set(inc.id, []);
+                            inCandidates.get(inc.id).push(out);
+                        });
+                    }
+                }
+
+                const pairedOut = new Set();
+                const pairedIn = new Set();
+                for (const out of outflows) {
+                    const cands = outCandidates.get(out.id);
+                    if (!cands || cands.length === 0 || pairedOut.has(out.id)) continue;
+                    const mag = roundMoney(Math.abs(Number(out.amount) || 0));
+                    const unique = cands.length === 1 && (inCandidates.get(cands[0].id) || []).length === 1;
+                    if (unique) {
+                        const inc = cands[0];
+                        pairedOut.add(out.id);
+                        pairedIn.add(inc.id);
+                        usedTxIds.add(out.id);
+                        usedTxIds.add(inc.id);
+                        const diff = transferAuditApp._dayDiff(out.date, inc.date);
+                        findings.push({
+                            id: `pair_${out.id}_${inc.id}`,
+                            level: 'issue',
+                            kind: 'unlinked_pair',
+                            fixable: true,
+                            outId: out.id,
+                            inId: inc.id,
+                            title: 'Par de transferencia sin enlazar',
+                            detail: `${accMap[out.accountId].name} (${formatDate(out.date)}, "${out.payee}") → ${accMap[inc.accountId].name} (${formatDate(inc.date)}, "${inc.payee}") · ${formatCurrency(mag)}${diff > 0 ? ` · desfase ${diff}d` : ''}`,
+                            actionLabel: 'Unificar en ⇄'
+                        });
+                    } else {
+                        cands.forEach(inc => {
+                            if (pairedIn.has(inc.id)) return;
+                            const diff = transferAuditApp._dayDiff(out.date, inc.date);
+                            findings.push({
+                                id: `amb_pair_${out.id}_${inc.id}`,
+                                level: 'doubt',
+                                kind: 'unlinked_pair',
+                                fixable: true,
+                                outId: out.id,
+                                inId: inc.id,
+                                title: 'Emparejamiento dudoso (múltiples coincidencias)',
+                                detail: `${accMap[out.accountId].name} (${formatDate(out.date)}, "${out.payee}") → ${accMap[inc.accountId].name} (${formatDate(inc.date)}, "${inc.payee}") · ${formatCurrency(mag)}${diff > 0 ? ` · desfase ${diff}d` : ''}`,
+                                actionLabel: 'Unificar este'
+                            });
+                        });
+                    }
+                }
+
+                // 5. Movimientos con palabra clave de transferencia sin contrapartida
+                remStandards.forEach(s => {
+                    if (usedTxIds.has(s.id) || pairedOut.has(s.id) || pairedIn.has(s.id)) return;
+                    if (outCandidates.has(s.id) || inCandidates.has(s.id)) return;
+                    if (transferAuditApp._hasTransferKeyword(s.payee)) {
+                        findings.push({
+                            id: `orphan_${s.id}`,
+                            level: 'doubt',
+                            kind: 'orphan_keyword',
+                            fixable: false,
+                            editTxId: s.id,
+                            title: 'Posible transferencia sin contrapartida',
+                            detail: `${formatDate(s.date)} · ${accMap[s.accountId]?.name || '—'} · "${s.payee}" · ${formatCurrency(s.amount)} (sin opuesto en ±${tol}d)`,
+                            actionLabel: 'Editar'
+                        });
+                    }
+                });
+
+                transferAuditApp._findings = findings;
+                transferAuditApp._okTransfers = okTransfers;
+                if (autoSelectIssues) {
+                    transferAuditApp._selectedIds = new Set(findings.filter(f => f.level === 'issue' && f.fixable).map(f => f.id));
+                }
+            },
+            _applyOneInternal: (f) => {
+                const txs = store.data.transactions;
+                const findById = (id) => txs.find(t => t.id === id);
+                if (f.kind === 'transfer_broken') {
+                    const tr = findById(f.primaryId);
+                    if (!tr) return false;
+                    tr.type = 'standard';
+                    delete tr.transferAccountId;
+                    tr.amount = -Math.abs(Number(tr.amount) || 0);
+                    return true;
+                }
+                if (f.kind === 'transfer_has_cat') {
+                    const tr = findById(f.primaryId);
+                    if (!tr) return false;
+                    tr.categoryId = null;
+                    return true;
+                }
+                if (f.kind === 'dup_transfer' || f.kind === 'dup_standard_leg') {
+                    const idx = txs.findIndex(t => t.id === f.removeId);
+                    if (idx < 0) return false;
+                    txs.splice(idx, 1);
+                    return true;
+                }
+                if (f.kind === 'unlinked_pair') {
+                    const out = findById(f.outId);
+                    const inc = findById(f.inId);
+                    if (!out || !inc || out.id === inc.id) return false;
+                    const accMap = Object.fromEntries((store.data.accounts || []).map(a => [a.id, a]));
+                    const mag = roundMoney(Math.abs(Number(out.amount) || 0));
+                    out.type = 'transfer';
+                    out.transferAccountId = inc.accountId;
+                    out.categoryId = null;
+                    out.amount = -mag;
+                    out.cleared = !!(out.cleared || inc.cleared);
+                    if (!out.payee || out.payee.trim().length < 4) {
+                        out.payee = `Transferencia ${accMap[out.accountId]?.name || ''} → ${accMap[inc.accountId]?.name || ''}`.trim();
+                    }
+                    const incIdx = txs.findIndex(t => t.id === inc.id);
+                    if (incIdx >= 0) txs.splice(incIdx, 1);
+                    return true;
+                }
+                return false;
+            },
+            fixOne: (findingId) => {
+                const f = transferAuditApp._findings.find(x => x.id === findingId);
+                if (!f || !f.fixable) return;
+                store.pushUndo('Corregir transferencia interna');
+                const ok = transferAuditApp._applyOneInternal(f);
+                if (!ok) return ui.showToast('El movimiento ya fue modificado o eliminado', 'info');
+                engine.invalidateCache();
+                store.save();
+                app.render();
+                transferAuditApp.analyze(true);
+                transferAuditApp.renderModal();
+                ui.showToast('Corrección aplicada', 'success');
+            },
+            fixSelected: () => {
+                const chosen = transferAuditApp._findings.filter(f => f.fixable && transferAuditApp._selectedIds.has(f.id));
+                if (chosen.length === 0) return ui.showToast('No hay correcciones seleccionadas', 'error');
+                store.pushUndo(`Corregir ${chosen.length} transferencia(s)`);
+                let applied = 0;
+                for (const f of chosen) {
+                    if (transferAuditApp._applyOneInternal(f)) applied++;
+                }
+                engine.invalidateCache();
+                store.save();
+                app.render();
+                transferAuditApp.analyze(true);
+                transferAuditApp.renderModal();
+                ui.showToast(`${applied} corrección${applied === 1 ? '' : 'es'} aplicada${applied === 1 ? '' : 's'}`, 'success');
+            },
+            fixAllIssues: () => {
+                const issues = transferAuditApp._findings.filter(f => f.level === 'issue' && f.fixable);
+                if (issues.length === 0) return ui.showToast('No hay fallos automáticos pendientes', 'info');
+                store.pushUndo(`Autocorregir ${issues.length} transferencia(s)`);
+                let applied = 0;
+                for (const f of issues) {
+                    if (transferAuditApp._applyOneInternal(f)) applied++;
+                }
+                engine.invalidateCache();
+                store.save();
+                app.render();
+                transferAuditApp.analyze(true);
+                transferAuditApp.renderModal();
+                ui.showToast(`${applied} fallo${applied === 1 ? '' : 's'} autocorregido${applied === 1 ? '' : 's'}`, 'success');
+            },
+            editTxFromAudit: (txId) => {
+                ui.closeModal();
+                app.openEditTx(txId);
+            },
+            renderModal: () => {
+                const findings = transferAuditApp._findings;
+                const issues = findings.filter(f => f.level === 'issue');
+                const doubts = findings.filter(f => f.level === 'doubt');
+                const okList = transferAuditApp._okTransfers || [];
+                const accMap = Object.fromEntries((store.data?.accounts || []).map(a => [a.id, a]));
+                const selCount = findings.filter(f => f.fixable && transferAuditApp._selectedIds.has(f.id)).length;
+
+                const renderRow = (f) => {
+                    const checked = transferAuditApp._selectedIds.has(f.id);
+                    const safeId = escapeHtml(f.id);
+                    const badgeCls = f.level === 'issue' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800';
+                    const actionBtn = f.fixable
+                        ? `<button type="button" onclick="transferAuditApp.fixOne('${safeId}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap">${escapeHtml(f.actionLabel)}</button>`
+                        : `<button type="button" onclick="transferAuditApp.editTxFromAudit('${escapeHtml(f.editTxId)}')" class="px-2.5 py-1 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-[11px] font-semibold whitespace-nowrap"><i class="fa-solid fa-pen-to-square mr-1"></i>Editar</button>`;
+                    return `<div class="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2 p-2.5 border-b border-gray-100 last:border-0 text-xs hover:bg-gray-50">
+                        <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                            ${f.fixable ? `<input type="checkbox" ${checked ? 'checked' : ''} onchange="transferAuditApp.toggleSelect('${safeId}', this.checked)" class="mt-0.5 rounded text-emerald-600">` : `<span class="w-4 text-center text-gray-300 mt-0.5">?</span>`}
+                            <div class="min-w-0">
+                                <div class="font-semibold text-gray-800 flex flex-wrap items-center gap-1.5">
+                                    <span>${escapeHtml(f.title)}</span>
+                                    <span class="text-[9px] uppercase px-1.5 py-0.5 rounded font-bold ${badgeCls}">${f.level === 'issue' ? 'Fallo' : 'Duda'}</span>
+                                </div>
+                                <div class="text-[11px] text-gray-500 mt-0.5 break-words">${escapeHtml(f.detail)}</div>
+                            </div>
+                        </div>
+                        <div class="shrink-0 ml-auto">${actionBtn}</div>
+                    </div>`;
+                };
+
+                const okRows = okList.map(tr => `
+                    <div class="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-gray-100 last:border-0 text-[11px] text-gray-600">
+                        <span class="truncate">${formatDate(tr.date)} · <strong>${escapeHtml(accMap[tr.accountId]?.name || '—')}</strong> → <strong>${escapeHtml(accMap[tr.transferAccountId]?.name || '—')}</strong> · ${escapeHtml(tr.payee || '')}</span>
+                        <span class="font-semibold text-emerald-700 shrink-0">${formatCurrency(Math.abs(Number(tr.amount) || 0))}</span>
+                    </div>`).join('');
+
+                const body = `<div class="space-y-4">
+                    <div class="flex flex-wrap items-center justify-between gap-3 bg-gray-50 border rounded-xl p-3 text-xs">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="bg-emerald-100 text-emerald-800 px-2.5 py-1 rounded-full font-semibold">✓ ${okList.length} coherente${okList.length === 1 ? '' : 's'}</span>
+                            <span class="bg-amber-100 text-amber-800 px-2.5 py-1 rounded-full font-semibold">⚠ ${issues.length} fallo${issues.length === 1 ? '' : 's'}</span>
+                            <span class="bg-indigo-100 text-indigo-800 px-2.5 py-1 rounded-full font-semibold">? ${doubts.length} duda${doubts.length === 1 ? '' : 's'}</span>
+                        </div>
+                        <label class="flex items-center gap-1.5 font-medium text-gray-700">
+                            <span>Tolerancia desfase:</span>
+                            <input type="number" min="0" max="14" value="${transferAuditApp._toleranceDays}" onchange="transferAuditApp.setTolerance(this.value)" class="w-14 border rounded-lg px-2 py-1 text-center bg-white font-bold">
+                            <span>días</span>
+                        </label>
+                    </div>
+
+                    ${issues.length > 0 ? `
+                    <div class="border border-amber-200 rounded-xl overflow-hidden">
+                        <div class="bg-amber-50 px-3 py-2 border-b border-amber-200 flex items-center justify-between text-xs font-bold text-amber-900">
+                            <span><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Fallos detectados y auto-corregibles (${issues.length})</span>
+                        </div>
+                        <div class="max-h-56 overflow-y-auto bg-white">${issues.map(renderRow).join('')}</div>
+                    </div>` : `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-xs font-medium"><i class="fa-solid fa-circle-check mr-1.5"></i>No hay fallos claros en las transferencias internas con una tolerancia de ±${transferAuditApp._toleranceDays} días.</div>`}
+
+                    ${doubts.length > 0 ? `
+                    <div class="border border-indigo-200 rounded-xl overflow-hidden">
+                        <div class="bg-indigo-50 px-3 py-2 border-b border-indigo-200 text-xs font-bold text-indigo-900">
+                            <i class="fa-solid fa-circle-question mr-1.5"></i>Dudas para revisión manual (${doubts.length})
+                        </div>
+                        <div class="max-h-56 overflow-y-auto bg-white">${doubts.map(renderRow).join('')}</div>
+                    </div>` : ''}
+
+                    ${okList.length > 0 ? `
+                    <div class="border rounded-xl overflow-hidden">
+                        <button type="button" onclick="transferAuditApp.toggleShowOk()" class="w-full text-left bg-gray-50 hover:bg-gray-100 px-3 py-2 flex items-center justify-between text-xs font-semibold text-gray-700">
+                            <span><i class="fa-solid fa-chevron-${transferAuditApp._showOk ? 'down' : 'right'} text-[10px] mr-1.5 text-gray-400"></i>Transferencias coherentes (${okList.length})</span>
+                            <span class="text-[11px] font-normal text-gray-400">${transferAuditApp._showOk ? 'Ocultar' : 'Mostrar'}</span>
+                        </button>
+                        ${transferAuditApp._showOk ? `<div class="max-h-44 overflow-y-auto bg-white border-t">${okRows}</div>` : ''}
+                    </div>` : ''}
+                </div>`;
+
+                const footer = `
+                    <button type="button" onclick="ui.closeModal()" class="px-3.5 py-2 border rounded-lg text-xs font-semibold">Cerrar</button>
+                    <button id="ta-fix-selected-btn" type="button" onclick="transferAuditApp.fixSelected()" ${selCount === 0 ? 'disabled' : ''} class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Corregir seleccionados (${selCount})</button>
+                    ${issues.length > 0 ? `<button type="button" onclick="transferAuditApp.fixAllIssues()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold">Autocorregir todos (${issues.length})</button>` : ''}`;
+                ui.showModal('Análisis de Transferencias Internas', body, footer, 'max-w-3xl');
             }
         };
 
@@ -4478,6 +4914,7 @@
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Ahorro e Inversión vs. Transferencia:</strong> las transferencias internas no llevan categoría ni afectan a Informes. Si tu cuenta de ahorro está dada de alta en la app, regístralo como <em>⇄ Transferencia interna</em> y <strong>asigna</strong> ese importe al sobre <em>Ahorro e Inversión</em> en Presupuesto; si envías dinero a un bróker o plataforma externa no registrada, regístralo como movimiento normal negativo en esa categoría.</li>
+                                        <li><strong>Analizar ⇄ (coherencia de transferencias):</strong> en <em>Transacciones</em>, pulsa <strong>Analizar ⇄</strong> para comprobar pares de entrada/salida entre distintas cuentas con un <strong>desfase configurable de días</strong> (ideal para transferencias internacionales). Separa <em>Fallos auto-corregibles</em> (pares sin enlazar, duplicados, transferencias con categoría o inválidas), <em>Dudas</em> (múltiples coincidencias o movimientos sin contrapartida) y <em>Coherentes</em>, permitiendo autocorregir <strong>todos, los seleccionados o uno por uno</strong> (con soporte de <em>Deshacer</em>).</li>
                                         <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable de categorías), <em>Solo sin categoría</em>, <strong>Ocultar ⇄</strong> (para esconder transferencias internas) o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>, con casilla <strong>|Valor abs.|</strong> para ignorar el signo, ej. <code>680</code> muestra <code>+680</code> y <code>-680</code>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
                                         <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría (<strong>agrupadas por grupo</strong>), cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
@@ -4571,7 +5008,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.17</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.5.18</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -4579,7 +5016,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.5.17)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.5.18)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
