@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.3</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.4</span>
                 </h1>
             </div>
             
@@ -162,7 +162,8 @@
         let APP_PIN = null;
 
         // --- UTILS & FORMATTING ---
-        const CURRENCY_FORMATTER = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR' });
+        const CURRENCY_FORMATTER = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 0, maximumFractionDigits: 0 });
+        const CURRENCY_FORMATTER_DEC = new Intl.NumberFormat('es-ES', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
         const privacyMode = {
             _hidden: (() => { try { return localStorage.getItem('zb_hide_balances') === '1'; } catch { return false; } })(),
             isHidden: () => privacyMode._hidden,
@@ -184,7 +185,12 @@
             },
             maskRatio: (spent, funding) => privacyMode._hidden ? '••• / •••' : `${Math.round(spent)} / ${Math.round(funding)}`
         };
-        const formatCurrency = (amount) => privacyMode.isHidden() ? '•••• €' : CURRENCY_FORMATTER.format(roundMoney(amount));
+        const formatCurrency = (amount) => {
+            if (privacyMode.isHidden()) return '•••• €';
+            const rounded = Math.round(Number(amount) || 0);
+            return CURRENCY_FORMATTER.format(Object.is(rounded, -0) ? 0 : rounded);
+        };
+        const formatCurrencyExact = (amount) => privacyMode.isHidden() ? '•••• €' : CURRENCY_FORMATTER_DEC.format(roundMoney(amount));
         const roundMoney = (val) => {
             const num = Number(val) || 0;
             const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
@@ -1302,6 +1308,7 @@
                     reviews: [],
                     recurringItems: [],
                     plannedItems: [],
+                    planningSettings: { dismissedAutoIncomeCatIds: [] },
                     allocations: { [tm]: { 'cat_1': 1000, 'cat_2': 450 } },
                     expectedIncome: {},
                     settings: { lastReconciled: `${tm}-01`, currentMonth: tm, isAdmin: true, activeTab: 'settings', lastModified: Date.now(), schemaVersion: 3 }
@@ -1863,6 +1870,8 @@
                     if (!Array.isArray(store.data.reviews)) store.data.reviews = [];
                     if (!Array.isArray(store.data.recurringItems)) store.data.recurringItems = [];
                     if (!Array.isArray(store.data.plannedItems)) store.data.plannedItems = [];
+                    if (!store.data.planningSettings || typeof store.data.planningSettings !== 'object') store.data.planningSettings = {};
+                    if (!Array.isArray(store.data.planningSettings.dismissedAutoIncomeCatIds)) store.data.planningSettings.dismissedAutoIncomeCatIds = [];
                     if (!store.data.settings) store.data.settings = {};
                     store.data.settings.schemaVersion = 3;
                     // Al abrir la app, posicionarse siempre en el mes real actual (sin alterar histórico ni lastReconciled)
@@ -2164,7 +2173,7 @@
                                 <div class="text-xs text-gray-400 flex items-center gap-2">${formatDate(t.date)}${badge}</div>
                             </div>
                             <div class="font-bold text-sm ${displayAmt > 0 ? 'text-emerald-600' : 'text-gray-900'}">
-                                ${formatCurrency(displayAmt)}
+                                ${formatCurrencyExact(displayAmt)}
                             </div>
                         </div>`;
                     });
@@ -3011,7 +3020,7 @@
                 const body = `<div class="space-y-3 text-sm">
                     <div class="bg-gray-50 border rounded-lg p-3">
                         <div class="font-medium text-gray-800">${escapeHtml(t.payee)}</div>
-                        <div class="text-xs text-gray-500">${formatDate(t.date)} · <strong>${formatCurrency(t.amount)}</strong></div>
+                        <div class="text-xs text-gray-500">${formatDate(t.date)} · <strong>${formatCurrencyExact(t.amount)}</strong></div>
                     </div>
                     <p class="text-gray-600 text-xs">${directionText}</p>
                     <select id="conv-trf-other" class="w-full border rounded-lg p-2 text-sm">${opts}</select>
@@ -3540,7 +3549,7 @@
                                 </div>
                             </td>
                             <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${isTransfer ? 'Interna' : escapeHtml(accName)}</span></td>
-                            <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrency(Math.abs(t.amount)) : formatCurrency(t.amount)}</td>
+                            <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrencyExact(Math.abs(t.amount)) : formatCurrencyExact(t.amount)}</td>
                             ${isReadOnly ? '' : `<td class="p-4 text-center whitespace-nowrap">${editBtn}${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>`}
                         </tr>`; 
                     });
@@ -4165,7 +4174,7 @@
                                 ${r.isDup ? `<span class="text-[10px] text-amber-700 font-semibold">⚠ Posible duplicado</span>` : (r.isSkippedState ? `<span class="text-[10px] text-red-600 font-semibold">⊘ Estado: ${escapeHtml(r.stateVal)}</span>` : (r.autoMatched ? `<span class="text-[10px] text-emerald-700">✦ Auto-categorizada</span>` : ''))}
                             </td>
                             <td class="p-2"><select class="border rounded px-1.5 py-1 text-xs w-full" onchange="csvApp._pending[${i}].categoryId = this.value">${buildCatOpts(r.categoryId)}</select></td>
-                            <td class="p-2 text-right whitespace-nowrap text-xs font-semibold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-800'}">${formatCurrency(r.amount)}</td>
+                            <td class="p-2 text-right whitespace-nowrap text-xs font-semibold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-800'}">${formatCurrencyExact(r.amount)}</td>
                         </tr>`).join('');
 
                 const body = `
@@ -5674,7 +5683,7 @@
                             body += `<div class="border rounded-lg p-3 flex flex-col sm:flex-row sm:items-center gap-2 justify-between">
                                 <div class="min-w-0">
                                     <div class="font-medium text-sm text-gray-800 truncate">${escapeHtml(t.payee)}</div>
-                                    <div class="text-[11px] text-gray-400">${formatDate(t.date)} · <strong class="${t.amount > 0 ? 'text-emerald-600' : 'text-gray-700'}">${formatCurrency(t.amount)}</strong></div>
+                                    <div class="text-[11px] text-gray-400">${formatDate(t.date)} · <strong class="${t.amount > 0 ? 'text-emerald-600' : 'text-gray-700'}">${formatCurrencyExact(t.amount)}</strong></div>
                                 </div>
                                 <div class="flex items-center gap-2 shrink-0">
                                     <select class="border rounded px-2 py-1 text-xs w-40" onchange="reviewApp._uncatAssignments['${t.id}'] = this.value">${catOpts(sel)}</select>
@@ -5915,6 +5924,8 @@
                                         <li><strong>Alta de movimientos previstos (solo Admin):</strong> añade ingresos o gastos <em>puntuales</em> o recurrentes (<em>mensual, trimestral, semestral, anual</em>), con mes de inicio y fin opcional, asignados siempre a un <strong>Grupo</strong> y opcionalmente a una <strong>Categoría</strong>.</li>
                                         <li><strong>Ajuste automático sin duplicar:</strong> si el movimiento tiene categoría, se aplica y se descuenta de su media histórica (<code>previsto + max(0, histórico − previsto)</code>). Si solo tiene grupo, se reparte <strong>proporcionalmente al peso histórico</strong> de sus categorías (o a partes iguales si el grupo no tiene histórico). Pulsa cualquier celda para auditar el desglose, editar o borrar previstos aplicados, o añadir uno nuevo directamente desde el pop-up.</li>
                                         <li><strong>Ingreso a asignar:</strong> los ingresos sin categoría se incorporan como categoría propia (<em>Ingreso a asignar</em>), con el mismo comportamiento y pop-up editable que el resto de categorías (también seleccionable al crear un ingreso previsto).</li>
+                                        <li><strong>Principio de precaución en ingresos (Desestimar previsión automática):</strong> en cualquier fila de ingresos puedes pulsar el icono de escudo (o el botón <em>Desestimar previsión automática</em> dentro del pop-up de la celda) para ignorar su media histórica automática (útil para devoluciones puntuales pasadas). Así solo se contabilizarán los ingresos previstos que añadas explícitamente, y podrás restaurarla cuando quieras.</li>
+                                        <li><strong>Importes sin decimales (salvo transacciones reales):</strong> por claridad, todos los resúmenes, presupuestos, gráficos y previsiones se muestran redondeados al euro entero; los decimales se mantienen únicamente en las transacciones reales y en la precisión interna de cálculo.</li>
                                         <li><strong>Modo Usuario:</strong> los miembros de la familia pueden consultar el gráfico, el calendario y la lista de previstos en <em>solo lectura</em>.</li>
                                     </ul>
                                 </div>
@@ -5980,7 +5991,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.3</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.4</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -5988,7 +5999,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.7.3)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.7.4)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -6716,7 +6727,7 @@
                             <td class="px-3 py-2 text-xs font-medium text-gray-800">${escapeHtml(t.payee || '')}</td>
                             <td class="px-3 py-2 text-xs text-gray-500 hidden sm:table-cell">${escapeHtml(accName)}</td>
                             <td class="px-3 py-2 text-[11px] text-gray-500 hidden md:table-cell">${escapeHtml(catName)}</td>
-                            <td class="px-3 py-2 text-xs font-semibold text-right whitespace-nowrap ${t.amount > 0 ? 'text-emerald-600' : 'text-gray-900'}">${formatCurrency(t.amount)}</td>
+                            <td class="px-3 py-2 text-xs font-semibold text-right whitespace-nowrap ${t.amount > 0 ? 'text-emerald-600' : 'text-gray-900'}">${formatCurrencyExact(t.amount)}</td>
                         </tr>`;
                     }).join('');
 
@@ -7949,9 +7960,12 @@
                 }
                 return res;
             },
+            getDismissedAutoIncomeSet: () => new Set(store.data?.planningSettings?.dismissedAutoIncomeCatIds || []),
+            isAutoIncomeDismissed: (catId) => planning.getDismissedAutoIncomeSet().has(catId),
             buildForecast: (horizon = 12, historyMonths = 6, startMonth = null) => {
                 const baseStart = startMonth || planning.addMonths(getMonthString(new Date()), 1);
                 const hist = planning.getHistoricalByCategory(historyMonths);
+                const dismissedAutoInc = planning.getDismissedAutoIncomeSet();
                 const groups = store.data?.categoryGroups || [];
                 const categories = store.data?.categories || [];
                 const catById = new Map(categories.map(c => [c.id, c]));
@@ -7975,15 +7989,21 @@
                 const valleyMonths = [];
                 let runningBal = startLiquidity;
 
-                const makeCell = (h) => ({
-                    hist: roundMoney(h || 0),
-                    plannedDirect: 0,
-                    plannedAllocated: 0,
-                    plannedTotal: 0,
-                    remainingHist: roundMoney(h || 0),
-                    final: roundMoney(h || 0),
-                    items: []
-                });
+                const makeCell = (h, autoDismissed = false) => {
+                    const rawHist = roundMoney(h || 0);
+                    const effHist = autoDismissed ? 0 : rawHist;
+                    return {
+                        rawHist,
+                        autoDismissed: !!autoDismissed,
+                        hist: effHist,
+                        plannedDirect: 0,
+                        plannedAllocated: 0,
+                        plannedTotal: 0,
+                        remainingHist: effHist,
+                        final: effHist,
+                        items: []
+                    };
+                };
 
                 for (const mStr of months) {
                     const expCells = {};
@@ -7992,10 +8012,13 @@
                     const orphanInc = {};
 
                     for (const c of categories) {
-                        expCells[c.id] = makeCell(hist.expByCat[c.id] || 0);
-                        incCells[c.id] = makeCell(hist.incByCat[c.id] || 0);
+                        expCells[c.id] = makeCell(hist.expByCat[c.id] || 0, false);
+                        incCells[c.id] = makeCell(hist.incByCat[c.id] || 0, dismissedAutoInc.has(c.id));
                     }
-                    incCells[planning.INCOME_UNASSIGNED_ID] = makeCell(hist.incByCat[planning.INCOME_UNASSIGNED_ID] || 0);
+                    incCells[planning.INCOME_UNASSIGNED_ID] = makeCell(
+                        hist.incByCat[planning.INCOME_UNASSIGNED_ID] || 0,
+                        dismissedAutoInc.has(planning.INCOME_UNASSIGNED_ID)
+                    );
 
                     const activeItems = items.filter(it => planning.itemAppliesToMonth(it, mStr));
                     for (const it of activeItems) {
@@ -8363,6 +8386,36 @@
                 planningApp.render();
                 ui.showToast('Movimiento previsto eliminado', 'info');
             },
+            toggleAutoIncome: (catId, reopenMonth = null) => {
+                if (!store.data?.settings?.isAdmin) return;
+                if (!store.data.planningSettings || typeof store.data.planningSettings !== 'object') {
+                    store.data.planningSettings = {};
+                }
+                if (!Array.isArray(store.data.planningSettings.dismissedAutoIncomeCatIds)) {
+                    store.data.planningSettings.dismissedAutoIncomeCatIds = [];
+                }
+                const set = new Set(store.data.planningSettings.dismissedAutoIncomeCatIds);
+                let dismissed = false;
+                if (set.has(catId)) {
+                    set.delete(catId);
+                    dismissed = false;
+                } else {
+                    set.add(catId);
+                    dismissed = true;
+                }
+                store.data.planningSettings.dismissedAutoIncomeCatIds = Array.from(set);
+                store.save();
+                planningApp.render();
+                ui.showToast(
+                    dismissed
+                        ? 'Previsión automática desestimada (principio de precaución)'
+                        : 'Previsión automática restaurada',
+                    dismissed ? 'info' : 'success'
+                );
+                if (reopenMonth) {
+                    planningApp.openCellDetail(catId, reopenMonth, 'income');
+                }
+            },
             openCellDetail: (catId, mStr, flow) => {
                 const fc = planningApp._lastForecast;
                 if (!fc || !fc.monthData[mStr]) return;
@@ -8376,7 +8429,7 @@
                 const catObj = isUnassignedInc ? null : (store.data?.categories || []).find(c => c.id === catId);
                 const prefillGroupId = isUnassignedInc ? planning.INCOME_UNASSIGNED_ID : (catObj?.groupId || '');
                 const itemsHtml = cell.items.length === 0
-                    ? `<div class="text-xs text-gray-400 italic py-2">Sin movimientos previstos en este mes; se mantiene la media histórica.</div>`
+                    ? `<div class="text-xs text-gray-400 italic py-2">Sin movimientos previstos en este mes${cell.autoDismissed ? '; la previsión automática está desestimada' : '; se mantiene la media histórica'}.</div>`
                     : cell.items.map(it => `
                         <div class="flex justify-between items-center py-1.5 border-b border-gray-100 last:border-0 text-xs gap-2">
                             <div>
@@ -8395,12 +8448,27 @@
                             </div>
                         </div>`).join('');
 
+                const prudenceBanner = isInc ? (
+                    cell.autoDismissed
+                        ? `<div class="bg-amber-50 border border-amber-200 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-900">
+                               <span><i class="fa-solid fa-shield-halved text-amber-600 mr-1"></i><strong>Previsión automática desestimada</strong> (histórico real de ${formatCurrency(cell.rawHist)}/mes ignorado por precaución). Solo cuentan ingresos previstos explícitos.</span>
+                               ${isAdmin ? `<button type="button" onclick="planningApp.toggleAutoIncome('${escapeHtml(catId)}', '${mStr}')" class="px-2.5 py-1 bg-white border border-emerald-300 hover:bg-emerald-50 text-emerald-700 rounded-md font-semibold text-[11px] shrink-0"><i class="fa-solid fa-rotate-left mr-1"></i>Restaurar previsión automática</button>` : ''}
+                           </div>`
+                        : (isAdmin && cell.rawHist > 0
+                            ? `<div class="bg-gray-50 border border-gray-200 rounded-lg p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-gray-700">
+                                   <span>¿Es una devolución o ingreso puntual pasado? Por precaución puedes desestimar la media automática.</span>
+                                   <button type="button" onclick="planningApp.toggleAutoIncome('${escapeHtml(catId)}', '${mStr}')" class="px-2.5 py-1 bg-amber-50 border border-amber-300 hover:bg-amber-100 text-amber-800 rounded-md font-semibold text-[11px] shrink-0"><i class="fa-solid fa-shield-halved mr-1"></i>Desestimar previsión automática</button>
+                               </div>`
+                            : '')
+                ) : '';
+
                 const body = `
                     <div class="space-y-3 text-sm">
+                        ${prudenceBanner}
                         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
                             <div class="bg-gray-50 border rounded-lg p-2.5">
-                                <div class="text-[10px] uppercase text-gray-500 font-semibold">Histórico base</div>
-                                <div class="text-sm font-bold text-gray-800 mt-0.5">${formatCurrency(cell.hist)}</div>
+                                <div class="text-[10px] uppercase text-gray-500 font-semibold">${cell.autoDismissed ? 'Histórico (desc.)' : 'Histórico base'}</div>
+                                <div class="text-sm font-bold ${cell.autoDismissed ? 'text-gray-400 line-through' : 'text-gray-800'} mt-0.5">${formatCurrency(cell.autoDismissed ? cell.rawHist : cell.hist)}</div>
                             </div>
                             <div class="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5">
                                 <div class="text-[10px] uppercase text-indigo-700 font-semibold">Previsto</div>
@@ -8416,7 +8484,7 @@
                             </div>
                         </div>
                         <div class="text-[11px] text-gray-500 bg-gray-50 border rounded-lg px-3 py-2">
-                            Fórmula aplicada: <strong>Previsto (${formatCurrency(cell.plannedTotal)}) + max(0, Histórico (${formatCurrency(cell.hist)}) − Previsto (${formatCurrency(cell.plannedTotal)})) = ${formatCurrency(cell.final)}</strong>
+                            Fórmula aplicada: <strong>Previsto (${formatCurrency(cell.plannedTotal)}) + max(0, Histórico activo (${formatCurrency(cell.hist)}) − Previsto (${formatCurrency(cell.plannedTotal)})) = ${formatCurrency(cell.final)}</strong>
                         </div>
                         <div>
                             <div class="text-xs font-bold text-gray-700 mb-1.5">Movimientos previstos aplicados</div>
@@ -8463,7 +8531,7 @@
                             }
                             return { sum, plannedSum };
                         });
-                        const hasAny = grpTotals.some(x => x.sum > 0 || x.plannedSum > 0);
+                        const hasAny = grpTotals.some(x => x.sum > 0 || x.plannedSum > 0) || (isInc && gCats.some(c => (fc.monthData[fc.months[0]]?.incCells[c.id]?.rawHist || 0) > 0 || fc.monthData[fc.months[0]]?.incCells[c.id]?.autoDismissed));
                         if (!hasAny) continue;
 
                         const isCol = collapsed.has(g.id);
@@ -8487,7 +8555,10 @@
                                     const md = fc.monthData[mStr];
                                     return isInc ? md.incCells[c.id] : md.expCells[c.id];
                                 });
-                                const catHasAny = cVals.some(cell => cell && (cell.final > 0 || cell.plannedTotal > 0));
+                                const firstCell = cVals[0];
+                                const isDismissed = isInc && firstCell?.autoDismissed;
+                                const hasRawHist = isInc && (firstCell?.rawHist || 0) > 0;
+                                const catHasAny = cVals.some(cell => cell && (cell.final > 0 || cell.plannedTotal > 0)) || hasRawHist || isDismissed;
                                 if (!catHasAny) continue;
                                 const cCols = cVals.map((cell, idx) => {
                                     const mStr = fc.months[idx];
@@ -8499,9 +8570,14 @@
                                     const bg = (hasDirect || hasAlloc) ? (hasDirect ? 'bg-indigo-50/40' : 'bg-amber-50/40') : '';
                                     return `<td class="px-2.5 py-1.5 text-right text-xs whitespace-nowrap cursor-pointer hover:bg-emerald-50 transition-colors ${bg} ${cell.final > 0 ? 'text-gray-700' : 'text-gray-300'}" onclick="planningApp.openCellDetail('${escapeHtml(c.id)}', '${mStr}', '${sectionFlow}')" title="Ver desglose del mes">${dot}${cell.final > 0 ? formatCurrency(cell.final) : '—'}</td>`;
                                 }).join('');
+                                const autoToggle = isInc
+                                    ? (isDismissed
+                                        ? ` <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium" title="Previsión automática desestimada por precaución">Sin prev. auto.</span>${isAdmin ? ` <button type="button" onclick="event.stopPropagation(); planningApp.toggleAutoIncome('${escapeHtml(c.id)}')" class="ml-1 text-[10px] text-emerald-600 hover:text-emerald-800" title="Restaurar previsión automática"><i class="fa-solid fa-rotate-left"></i></button>` : ''}`
+                                        : (isAdmin && hasRawHist ? ` <button type="button" onclick="event.stopPropagation(); planningApp.toggleAutoIncome('${escapeHtml(c.id)}')" class="ml-1.5 text-[10px] text-gray-300 hover:text-amber-600" title="Desestimar previsión automática (${formatCurrency(firstCell.rawHist)}/mes)"><i class="fa-solid fa-shield-halved"></i></button>` : ''))
+                                    : '';
                                 rows.push(`
-                                    <tr class="border-t border-gray-100 hover:bg-gray-50/50">
-                                        <td class="sticky left-0 z-10 bg-white px-3 pl-7 py-1.5 text-xs text-gray-600 whitespace-nowrap border-r border-gray-200">${escapeHtml(c.name)}</td>
+                                    <tr class="border-t border-gray-100 hover:bg-gray-50/50 ${isDismissed ? 'opacity-75' : ''}">
+                                        <td class="sticky left-0 z-10 bg-white px-3 pl-7 py-1.5 text-xs text-gray-600 whitespace-nowrap border-r border-gray-200">${escapeHtml(c.name)}${autoToggle}</td>
                                         ${cCols}
                                     </tr>`);
                             }
@@ -8511,7 +8587,10 @@
                     if (isInc) {
                         const uaId = planning.INCOME_UNASSIGNED_ID;
                         const uaVals = fc.months.map(mStr => fc.monthData[mStr].incCells[uaId]);
-                        const uaHasAny = uaVals.some(cell => cell && (cell.final > 0 || cell.plannedTotal > 0));
+                        const uaFirst = uaVals[0];
+                        const uaDismissed = !!uaFirst?.autoDismissed;
+                        const uaHasRaw = (uaFirst?.rawHist || 0) > 0;
+                        const uaHasAny = uaVals.some(cell => cell && (cell.final > 0 || cell.plannedTotal > 0)) || uaHasRaw || uaDismissed;
                         if (uaHasAny) {
                             const uaCols = uaVals.map((cell, idx) => {
                                 const mStr = fc.months[idx];
@@ -8522,11 +8601,14 @@
                                 const bg = hasDirect ? 'bg-indigo-50/40' : '';
                                 return `<td class="px-2.5 py-1.5 text-right text-xs whitespace-nowrap cursor-pointer hover:bg-emerald-50 transition-colors ${bg} ${cell.final > 0 ? 'text-gray-700' : 'text-gray-300'}" onclick="planningApp.openCellDetail('${uaId}', '${mStr}', 'income')" title="Ver desglose / modificar">${dot}${cell.final > 0 ? formatCurrency(cell.final) : '—'}</td>`;
                             }).join('');
+                            const uaAutoToggle = uaDismissed
+                                ? ` <span class="ml-1 text-[9px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 border border-amber-200 font-medium" title="Previsión automática desestimada por precaución">Sin prev. auto.</span>${isAdmin ? ` <button type="button" onclick="event.stopPropagation(); planningApp.toggleAutoIncome('${uaId}')" class="ml-1 text-[10px] text-emerald-600 hover:text-emerald-800" title="Restaurar previsión automática"><i class="fa-solid fa-rotate-left"></i></button>` : ''}`
+                                : (isAdmin && uaHasRaw ? ` <button type="button" onclick="event.stopPropagation(); planningApp.toggleAutoIncome('${uaId}')" class="ml-1.5 text-[10px] text-gray-300 hover:text-amber-600" title="Desestimar previsión automática (${formatCurrency(uaFirst.rawHist)}/mes)"><i class="fa-solid fa-shield-halved"></i></button>` : '');
                             rows.push(`
-                                <tr class="border-t border-gray-200 hover:bg-gray-50/50">
+                                <tr class="border-t border-gray-200 hover:bg-gray-50/50 ${uaDismissed ? 'opacity-75' : ''}">
                                     <td class="sticky left-0 z-10 bg-white px-3 py-1.5 text-xs font-medium text-indigo-700 whitespace-nowrap border-r border-gray-200">
                                         <span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-400 mr-1.5 align-middle"></span>${planning.INCOME_UNASSIGNED_LABEL}
-                                        ${flow === 'all' ? `<span class="ml-1.5 text-[9px] px-1.5 py-0.5 rounded border ${badgeCls}">Ing.</span>` : ''}
+                                        ${flow === 'all' ? `<span class="ml-1.5 text-[9px] px-1.5 py-0.5 rounded border ${badgeCls}">Ing.</span>` : ''}${uaAutoToggle}
                                     </td>
                                     ${uaCols}
                                 </tr>`);
