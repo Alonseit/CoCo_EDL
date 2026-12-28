@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.2</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.3</span>
                 </h1>
             </div>
             
@@ -1295,8 +1295,8 @@
                 const tm = getMonthString(new Date());
                 return {
                     accounts: [{ id: 'acc_1', name: 'Cuenta Corriente', type: 'checking' }],
-                    categoryGroups: [{ id: 'grp_1', name: 'Gastos de Vivienda' }, { id: 'grp_2', name: 'Diario' }],
-                    categories: [{ id: 'cat_1', groupId: 'grp_1', name: 'Alquiler/Hipoteca', type: 'fixed', target: 1000 }, { id: 'cat_2', groupId: 'grp_2', name: 'Supermercado', type: 'variable', target: 450 }],
+                    categoryGroups: [{ id: 'grp_1', name: 'Gastos de Vivienda' }, { id: 'grp_2', name: 'Diario' }, { id: 'grp_inc', name: 'Ingresos', isIncome: true }],
+                    categories: [{ id: 'cat_1', groupId: 'grp_1', name: 'Alquiler/Hipoteca', type: 'fixed', target: 1000 }, { id: 'cat_2', groupId: 'grp_2', name: 'Supermercado', type: 'variable', target: 450 }, { id: 'cat_inc_1', groupId: 'grp_inc', name: 'Nómina 1', type: 'income', target: 0 }, { id: 'cat_inc_2', groupId: 'grp_inc', name: 'Nómina 2', type: 'income', target: 0 }, { id: 'cat_inc_3', groupId: 'grp_inc', name: 'Intereses', type: 'income', target: 0 }],
                     transactions: [],
                     payeeRules: [],
                     reviews: [],
@@ -1372,6 +1372,15 @@
                 categories: [
                     { name: 'Ahorro e Inversión', type: 'sinking', target: 300, aliases: ['ahorro', 'inversion', 'invertir', 'fondos', 'etf', 'bolsa', 'fondo emergencia', 'hucha', 'cripto'], patterns: ['revolut', 'bitstamp', 'interactive brokers'] }
                 ]
+            },
+            {
+                name: 'Ingresos',
+                isIncome: true,
+                categories: [
+                    { name: 'Nómina 1', type: 'income', target: 0, aliases: ['nomina 1', 'nomina', 'salario', 'sueldo'], patterns: ['nomina'] },
+                    { name: 'Nómina 2', type: 'income', target: 0, aliases: ['nomina 2', 'salario 2', 'sueldo 2'], patterns: [] },
+                    { name: 'Intereses', type: 'income', target: 0, aliases: ['intereses', 'interes', 'intereses cuenta', 'dividendos', 'remuneracion'], patterns: ['intereses', 'remuneracion'] }
+                ]
             }
         ];
 
@@ -1379,6 +1388,42 @@
             _cache: null,
             invalidateCache: () => { engine._cache = null; },
             normalizePayee: (str) => String(str || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' '),
+            isIncomeGroup: (g) => {
+                if (!g) return false;
+                if (g.isIncome === true) return true;
+                return engine.normalizePayee(g.name) === 'ingresos';
+            },
+            isIncomeCategory: (c) => {
+                if (!c) return false;
+                if (c.type === 'income') return true;
+                const grp = (store.data?.categoryGroups || []).find(g => g.id === c.groupId);
+                return engine.isIncomeGroup(grp);
+            },
+            ensureIncomeGroup: () => {
+                if (!store.data) return;
+                if (!Array.isArray(store.data.categoryGroups)) store.data.categoryGroups = [];
+                if (!Array.isArray(store.data.categories)) store.data.categories = [];
+                let incGrp = store.data.categoryGroups.find(g => engine.isIncomeGroup(g));
+                if (!incGrp) {
+                    incGrp = { id: generateId(), name: 'Ingresos', isIncome: true };
+                    store.data.categoryGroups.push(incGrp);
+                } else {
+                    incGrp.isIncome = true;
+                }
+                const defaultCats = ['Nómina 1', 'Nómina 2', 'Intereses'];
+                defaultCats.forEach(name => {
+                    const norm = engine.normalizePayee(name);
+                    const exists = store.data.categories.some(c => c.groupId === incGrp.id && engine.normalizePayee(c.name) === norm);
+                    if (!exists) {
+                        store.data.categories.push({ id: generateId(), groupId: incGrp.id, name, type: 'income', target: 0, targetDate: null });
+                    }
+                });
+                // Asegurar type: 'income' en las categorías del grupo Ingresos
+                store.data.categories.forEach(c => {
+                    if (c.groupId === incGrp.id && c.type !== 'income') c.type = 'income';
+                });
+                engine.invalidateCache();
+            },
             computeTxHash: (date, amount, payee, accountId) => `${date}|${roundMoney(amount).toFixed(2)}|${engine.normalizePayee(payee)}|${accountId || ''}`,
             getTransferDelta: (t, accountId) => {
                 const mag = Math.abs(Number(t.amount) || 0);
@@ -1719,6 +1764,7 @@
                 const expected = engine.getExpectedIncome(month);
                 let catAvailable = 0;
                 for (const c of store.data.categories) {
+                    if (engine.isIncomeCategory(c)) continue;
                     const avail = engine.getCategoryAvailable(c.id, month);
                     if (avail > 0) catAvailable += avail;
                 }
@@ -1775,6 +1821,7 @@
                 let tba = engine.getToBeAssigned(month);
 
                 store.data.categories.forEach(c => {
+                    if (engine.isIncomeCategory(c)) return;
                     const assigned = store.data.allocations[month][c.id] || 0;
                     let toAssign = 0;
                     
@@ -1835,6 +1882,7 @@
                     store.data.categories.forEach(c => {
                         if (c.targetDate === undefined) c.targetDate = null;
                     });
+                    engine.ensureIncomeGroup();
                     document.getElementById('mode-toggle').checked = !!store.data.settings.isAdmin;
                 }
             },
@@ -2293,18 +2341,60 @@
                 // 4. Categorías de gasto (compactables / desplegables)
                 const collapsedSet = new Set(app._getCollapsedGroups());
                 const nonEmptyGroups = store.data.categoryGroups.filter(g => store.data.categories.some(c => c.groupId === g.id));
-                if (nonEmptyGroups.length > 0) {
-                    const allCollapsed = nonEmptyGroups.every(g => collapsedSet.has(g.id));
+                const incomeGroups = nonEmptyGroups.filter(g => engine.isIncomeGroup(g));
+                const expenseGroups = nonEmptyGroups.filter(g => !engine.isIncomeGroup(g));
+
+                // Ingresos del mes (separados claramente de las categorías de gasto)
+                const incCatIds = new Set();
+                const incRows = [];
+                let totalIncMonth = 0;
+                incomeGroups.forEach(g => {
+                    store.data.categories.filter(c => c.groupId === g.id).forEach(c => {
+                        incCatIds.add(c.id);
+                        const act = roundMoney(engine.getActivity(c.id, month));
+                        totalIncMonth = roundMoney(totalIncMonth + act);
+                        incRows.push({ label: c.name, amount: act });
+                    });
+                });
+                const uncatIncMonth = roundMoney((store.data.transactions || [])
+                    .filter(t => t.type !== 'transfer' && t.date?.startsWith(month) && Number(t.amount) > 0 && !t.categoryId)
+                    .reduce((s, t) => s + Number(t.amount), 0));
+                if (uncatIncMonth > 0) {
+                    totalIncMonth = roundMoney(totalIncMonth + uncatIncMonth);
+                    incRows.push({ label: 'Ingreso a asignar', amount: uncatIncMonth, isUnassigned: true });
+                }
+                if (incRows.length > 0) {
+                    const incCollapsed = ui.isCollapsed('user_income_detail');
+                    html += `<div class="bg-emerald-50/70 border border-emerald-200 rounded-xl overflow-hidden shadow-sm">
+                        <button type="button" onclick="ui.toggleCollapse('user_income_detail')" class="w-full px-4 py-3 flex items-center justify-between hover:bg-emerald-100/60 transition-colors">
+                            <span class="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-900">
+                                <i class="fa-solid fa-chevron-${incCollapsed ? 'right' : 'down'} text-[10px] text-emerald-600 w-3"></i>
+                                <i class="fa-solid fa-arrow-trend-up text-emerald-600"></i>Ingresos del mes
+                                <span class="text-[10px] font-normal text-emerald-700 normal-case">(alimentan Disponible para Asignar)</span>
+                            </span>
+                            <span class="text-sm font-bold text-emerald-700">${formatCurrency(totalIncMonth)}</span>
+                        </button>
+                        ${incCollapsed ? '' : `<div class="bg-white divide-y divide-emerald-100 border-t border-emerald-200">
+                            ${incRows.map(r => `<div class="px-4 py-2.5 flex justify-between items-center text-sm">
+                                <span class="${r.isUnassigned ? 'text-indigo-700 italic' : 'text-gray-800 font-medium'}">${escapeHtml(r.label)}</span>
+                                <span class="font-bold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-400'}">${formatCurrency(r.amount)}</span>
+                            </div>`).join('')}
+                        </div>`}
+                    </div>`;
+                }
+
+                if (expenseGroups.length > 0) {
+                    const allCollapsed = expenseGroups.every(g => collapsedSet.has(g.id));
                     html += `<div class="space-y-3">
                         <div class="flex items-center justify-between">
-                            <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Detalle por Categorías</h2>
+                            <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Detalle por Categorías de Gasto</h2>
                             <button onclick="app.toggleAllUserGroups(${!allCollapsed})" class="text-xs font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1">
                                 <i class="fa-solid ${allCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'} text-[10px]"></i>
                                 ${allCollapsed ? 'Expandir todo' : 'Compactar todo'}
                             </button>
                         </div>`;
 
-                    nonEmptyGroups.forEach(g => {
+                    expenseGroups.forEach(g => {
                         const cats = store.data.categories.filter(c => c.groupId === g.id);
                         const isCollapsed = collapsedSet.has(g.id);
 
@@ -2392,12 +2482,52 @@
                 const hist = advisor.getHistoricalAverages(6);
                 const avgMonthsLbl = hist.monthsUsed === 1 ? '1 mes' : `${hist.monthsUsed}m`;
                 
-                const nonEmptyGroups = store.data.categoryGroups.filter(g => store.data.categories.some(c => c.groupId === g.id));
+                const nonEmptyGroups = store.data.categoryGroups.filter(g => !engine.isIncomeGroup(g) && store.data.categories.some(c => c.groupId === g.id));
+                const incomeGroups = store.data.categoryGroups.filter(g => engine.isIncomeGroup(g) && store.data.categories.some(c => c.groupId === g.id));
                 const grpKeys = nonEmptyGroups.map(g => `budget_grp_${g.id}`);
                 const allBudgetCollapsed = nonEmptyGroups.length > 0 && grpKeys.every(k => ui.isCollapsed(k));
                 const toggleAllBtn = nonEmptyGroups.length > 1
                     ? `<button type="button" onclick="ui.setManyCollapsed(${escapeHtml(JSON.stringify(grpKeys))}, ${!allBudgetCollapsed})" class="text-[11px] font-medium text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-2 py-0.5 rounded-lg transition-colors flex items-center gap-1 normal-case"><i class="fa-solid ${allBudgetCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'} text-[9px]"></i>${allBudgetCollapsed ? 'Expandir' : 'Compactar'}</button>`
                     : '';
+
+                // Desglose del grupo Ingresos (separado de los sobres de gasto)
+                const incRows = [];
+                let totalIncMonth = 0;
+                incomeGroups.forEach(g => {
+                    store.data.categories.filter(c => c.groupId === g.id).forEach(c => {
+                        const act = roundMoney(engine.getActivity(c.id, month));
+                        totalIncMonth = roundMoney(totalIncMonth + act);
+                        incRows.push({ label: c.name, amount: act, catId: c.id });
+                    });
+                });
+                const uncatIncMonth = roundMoney((store.data.transactions || [])
+                    .filter(t => t.type !== 'transfer' && t.date?.startsWith(month) && Number(t.amount) > 0 && !t.categoryId)
+                    .reduce((s, t) => s + Number(t.amount), 0));
+                if (uncatIncMonth > 0) {
+                    totalIncMonth = roundMoney(totalIncMonth + uncatIncMonth);
+                    incRows.push({ label: 'Ingreso a asignar', amount: uncatIncMonth, isUnassigned: true });
+                }
+                const incCollapsed = ui.isCollapsed('budget_grp_income');
+                const incomeSectionHtml = incRows.length > 0 ? `
+                    <div class="bg-emerald-50/70 rounded-xl shadow-sm border border-emerald-200 overflow-hidden">
+                        <button type="button" onclick="ui.toggleCollapse('budget_grp_income')" class="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 hover:bg-emerald-100/60 transition-colors">
+                            <span class="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-emerald-900">
+                                <i class="fa-solid fa-chevron-${incCollapsed ? 'right' : 'down'} text-[10px] text-emerald-600 w-3"></i>
+                                <i class="fa-solid fa-arrow-trend-up text-emerald-600"></i>Ingresos del mes
+                                <span class="text-[10px] font-normal text-emerald-700 normal-case">· alimentan «Disponible para Asignar» (no son sobres de gasto)</span>
+                            </span>
+                            <span class="text-sm font-bold text-emerald-700">${formatCurrency(totalIncMonth)}</span>
+                        </button>
+                        ${incCollapsed ? '' : `<div class="bg-white border-t border-emerald-200 divide-y divide-emerald-100">
+                            ${incRows.map(r => `<div class="px-4 py-2.5 flex justify-between items-center text-sm hover:bg-emerald-50/40">
+                                <div class="flex items-center gap-2">
+                                    <span class="${r.isUnassigned ? 'text-indigo-700 italic' : 'font-medium text-gray-800'}">${escapeHtml(r.label)}</span>
+                                    ${r.isUnassigned ? `<span class="text-[10px] bg-indigo-50 text-indigo-700 border border-indigo-200 px-1.5 py-0.5 rounded">Sin categorizar</span>` : ''}
+                                </div>
+                                <span class="font-bold ${r.amount > 0 ? 'text-emerald-600' : 'text-gray-400'}">${formatCurrency(r.amount)}</span>
+                            </div>`).join('')}
+                        </div>`}
+                    </div>` : '';
 
                 const budAvailYears = periodTimeline.getAvailableYears(`${month}-01`, `${month}-01`);
                 const [budY, budM] = month.split('-').map(Number);
@@ -2446,13 +2576,14 @@
                         </div>
                     </div>
                     
+                    ${incomeSectionHtml}
                     <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría / Objetivo mensual</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
                 
-                if(store.data.categoryGroups.length === 0) {
-                    html += `<tr><td colspan="4" class="p-8 text-center text-gray-500">No hay categorías configuradas. Ve a "Ajustes y Categorías" para crear tu presupuesto.</td></tr>`;
+                if(nonEmptyGroups.length === 0) {
+                    html += `<tr><td colspan="4" class="p-8 text-center text-gray-500">No hay categorías de gasto configuradas. Ve a "Ajustes y Reglas" para crear tu presupuesto.</td></tr>`;
                 }
 
-                store.data.categoryGroups.forEach(g => {
+                nonEmptyGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
                     if(cats.length === 0) return;
                     const gKey = `budget_grp_${g.id}`;
@@ -2544,7 +2675,7 @@
             adjustAllTargetsToAvg: () => {
                 const hist = advisor.getHistoricalAverages(6);
                 if (hist.monthsUsed < 1) return ui.showToast('No hay histórico suficiente para calcular medias', 'info');
-                const toUpdate = (store.data.categories || []).filter(c => !c.targetDate && roundMoney(hist.byCategory[c.id] || 0) > 0 && Math.abs((Number(c.target) || 0) - roundMoney(hist.byCategory[c.id] || 0)) >= 0.01);
+                const toUpdate = (store.data.categories || []).filter(c => !engine.isIncomeCategory(c) && !c.targetDate && roundMoney(hist.byCategory[c.id] || 0) > 0 && Math.abs((Number(c.target) || 0) - roundMoney(hist.byCategory[c.id] || 0)) >= 0.01);
                 if (toUpdate.length === 0) return ui.showToast('Las metas ya coinciden con la media de los últimos meses', 'info');
                 store.pushUndo(`Ajustar ${toUpdate.length} metas a la media`);
                 toUpdate.forEach(c => { c.target = roundMoney(hist.byCategory[c.id] || 0); });
@@ -2554,9 +2685,9 @@
             },
             openCoverModal: (month, targetId, amountNeeded) => {
                 const availMap = {};
-                store.data.categories.forEach(c => { availMap[c.id] = engine.getCategoryAvailable(c.id, month); });
+                store.data.categories.forEach(c => { if (!engine.isIncomeCategory(c)) availMap[c.id] = engine.getCategoryAvailable(c.id, month); });
                 const opts = engine.buildGroupedCategoryOptions('', {
-                    filterFn: (c) => c.id !== targetId && availMap[c.id] > 0,
+                    filterFn: (c) => !engine.isIncomeCategory(c) && c.id !== targetId && availMap[c.id] > 0,
                     labelFn: (c) => `${c.name} (${formatCurrency(availMap[c.id])} disp.)`
                 });
                 if(!opts) return ui.showToast("Sin saldo positivo para cubrir", "error");
@@ -5723,6 +5854,7 @@
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-envelope-open-text text-emerald-600 mr-1.5"></i>1. Presupuesto (Método Base Cero)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li>El recuadro superior muestra el <strong>Disponible para Asignar</strong> (dinero real en cuentas + ingreso previsto como una nómina pendiente, menos lo ya repartido). El objetivo es dejarlo en <strong>0,00 €</strong> dando una función a cada euro.</li>
+                                        <li><strong>Grupo Ingresos separado:</strong> las categorías <em>Nómina 1</em>, <em>Nómina 2</em> e <em>Intereses</em> (y <em>Ingreso a asignar</em> si hay abonos sin categorizar) aparecen en su propio bloque compactable <strong>Ingresos del mes</strong>, claramente separado de los sobres de gasto. Todo lo que entra en ellas <strong>alimenta directamente</strong> el <em>Disponible para Asignar</em> superior (no queda retenido en sobres).</li>
                                         <li><strong>Objetivos mensuales editables y media histórica:</strong> puedes modificar la <strong>Meta (€/mes)</strong> de cada categoría directamente desde <em>Presupuesto</em>. Pulsa <strong>Media (Xm)</strong> en una fila para igualar esa categoría a su gasto medio de los últimos meses, o el botón superior <strong>Metas = media</strong> para ajustar todas las categorías sin fecha límite de una vez (con soporte de <em>Deshacer</em>). En objetivos con fecha límite puedes pulsar el icono de lápiz para editarlos.</li>
                                         <li><strong>Auto-asignar:</strong> reparte automáticamente según las metas configuradas (en variables resta el sobrante del mes anterior; en objetivos con fecha calcula la cuota mensual necesaria).</li>
                                         <li><strong>Cubrir Descubierto:</strong> si una categoría queda en rojo (negativo), pulsa sobre su saldo rojo para traspasar dinero desde otra categoría con saldo positivo.</li>
@@ -5848,7 +5980,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.2</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.3</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -5856,7 +5988,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.7.2)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.7.3)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -8019,18 +8151,69 @@
                 planningApp.render();
             },
             _syncCatOptionsByGroup: (groupId, selectedCatId = '') => {
+                const grpSel = document.getElementById('plan-group');
                 const catSel = document.getElementById('plan-cat');
                 if (!catSel) return;
                 const kind = document.getElementById('plan-kind')?.value || 'expense';
-                const cats = (store.data?.categories || []).filter(c => c.groupId === groupId);
-                const opts = [`<option value="">— Todo el grupo (repartir proporcionalmente) —</option>`];
+                const allGroups = store.data?.categoryGroups || [];
+                const isUnassignedInc = kind === 'income' && selectedCatId === planning.INCOME_UNASSIGNED_ID;
+
+                // Actualizar opciones de Grupo según tipo
+                if (grpSel) {
+                    const eligibleGroups = kind === 'income'
+                        ? allGroups.slice().sort((a, b) => (engine.isIncomeGroup(b) ? 1 : 0) - (engine.isIncomeGroup(a) ? 1 : 0))
+                        : allGroups.filter(g => !engine.isIncomeGroup(g));
+                    if (isUnassignedInc) {
+                        grpSel.innerHTML = `<option value="${planning.INCOME_UNASSIGNED_ID}">— Sin grupo (Ingreso a asignar) —</option>`;
+                        grpSel.disabled = true;
+                        grpSel.classList.add('bg-gray-100', 'text-gray-400', 'cursor-not-allowed');
+                    } else {
+                        grpSel.disabled = false;
+                        grpSel.classList.remove('bg-gray-100', 'text-gray-400', 'cursor-not-allowed');
+                        const incGrp = allGroups.find(g => engine.isIncomeGroup(g));
+                        const chosenGrpId = (eligibleGroups.some(g => g.id === groupId)
+                            ? groupId
+                            : (kind === 'income' && incGrp ? incGrp.id : (eligibleGroups[0]?.id || '')));
+                        grpSel.innerHTML = eligibleGroups.map(g => `<option value="${escapeHtml(g.id)}" ${g.id === chosenGrpId ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('') || `<option value="">Sin grupos</option>`;
+                        groupId = chosenGrpId;
+                    }
+                }
+
+                const cats = isUnassignedInc ? [] : (store.data?.categories || []).filter(c => c.groupId === groupId);
+                const opts = [];
+                if (!isUnassignedInc) {
+                    opts.push(`<option value="">— Todo el grupo (repartir proporcionalmente) —</option>`);
+                }
                 if (kind === 'income') {
                     opts.push(`<option value="${planning.INCOME_UNASSIGNED_ID}" ${selectedCatId === planning.INCOME_UNASSIGNED_ID ? 'selected' : ''}>${planning.INCOME_UNASSIGNED_LABEL} (sin grupo)</option>`);
                 }
-                cats.forEach(c => {
-                    opts.push(`<option value="${escapeHtml(c.id)}" ${c.id === selectedCatId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`);
-                });
+                if (isUnassignedInc) {
+                    const incGrp = allGroups.find(g => engine.isIncomeGroup(g));
+                    if (incGrp) {
+                        (store.data?.categories || []).filter(c => c.groupId === incGrp.id).forEach(c => {
+                            opts.push(`<option value="${escapeHtml(c.id)}">${escapeHtml(incGrp.name)} › ${escapeHtml(c.name)}</option>`);
+                        });
+                    }
+                } else {
+                    cats.forEach(c => {
+                        opts.push(`<option value="${escapeHtml(c.id)}" ${c.id === selectedCatId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`);
+                    });
+                }
                 catSel.innerHTML = opts.join('');
+            },
+            _onCatChange: () => {
+                const catVal = document.getElementById('plan-cat')?.value || '';
+                const kind = document.getElementById('plan-kind')?.value || 'expense';
+                const allGroups = store.data?.categoryGroups || [];
+                if (kind === 'income' && catVal === planning.INCOME_UNASSIGNED_ID) {
+                    planningApp._syncCatOptionsByGroup('', planning.INCOME_UNASSIGNED_ID);
+                } else {
+                    const catObj = (store.data?.categories || []).find(c => c.id === catVal);
+                    const rawGrp = document.getElementById('plan-group')?.value || '';
+                    const incGrp = allGroups.find(g => engine.isIncomeGroup(g));
+                    const nextGrp = catObj?.groupId || (rawGrp && rawGrp !== planning.INCOME_UNASSIGNED_ID ? rawGrp : (kind === 'income' && incGrp ? incGrp.id : (allGroups.find(g => !engine.isIncomeGroup(g))?.id || '')));
+                    planningApp._syncCatOptionsByGroup(nextGrp, catVal);
+                }
             },
             openModal: (id = null, prefill = null) => {
                 if (!store.data?.settings?.isAdmin) return;
@@ -8044,16 +8227,17 @@
                 if (groups.length === 0 && !isUnassignedIncome) {
                     return ui.showToast('Crea primero al menos un grupo de categorías', 'error');
                 }
+                const incGrp = groups.find(g => engine.isIncomeGroup(g));
+                const expGrp = groups.find(g => !engine.isIncomeGroup(g));
                 const initGroupId = existing?.groupId && existing.groupId !== planning.INCOME_UNASSIGNED_ID
                     ? existing.groupId
                     : (prefill?.groupId && prefill.groupId !== planning.INCOME_UNASSIGNED_ID
                         ? prefill.groupId
                         : (targetCatId && !isUnassignedIncome
-                            ? (store.data.categories.find(c => c.id === targetCatId)?.groupId || groups[0]?.id || '')
-                            : (groups[0]?.id || '')));
+                            ? (store.data.categories.find(c => c.id === targetCatId)?.groupId || (kind === 'income' ? incGrp?.id : expGrp?.id) || groups[0]?.id || '')
+                            : ((kind === 'income' && incGrp ? incGrp.id : expGrp?.id) || groups[0]?.id || '')));
                 const freq = existing?.frequency || 'monthly';
 
-                const groupOpts = groups.map(g => `<option value="${escapeHtml(g.id)}" ${g.id === initGroupId ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
                 const freqOpts = Object.entries(planning.FREQ_LABELS).map(([k, lbl]) => `<option value="${k}" ${k === freq ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('');
 
                 const body = `
@@ -8063,12 +8247,12 @@
                         </p>
                         <div>
                             <label class="block text-xs font-semibold text-gray-700 mb-1">Concepto</label>
-                            <input id="plan-name" type="text" value="${escapeHtml(existing?.name || (isUnassignedIncome ? planning.INCOME_UNASSIGNED_LABEL : ''))}" placeholder="Ej. Seguro coche anual, Paga extra..." class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            <input id="plan-name" type="text" value="${escapeHtml(existing?.name || (isUnassignedIncome ? planning.INCOME_UNASSIGNED_LABEL : ''))}" placeholder="Ej. Nómina 1, Seguro coche anual..." class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                         </div>
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-xs font-semibold text-gray-700 mb-1">Tipo</label>
-                                <select id="plan-kind" onchange="planningApp._syncCatOptionsByGroup(document.getElementById('plan-group')?.value || '', document.getElementById('plan-cat')?.value || '')" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                <select id="plan-kind" onchange="planningApp._syncCatOptionsByGroup('', '')" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
                                     <option value="expense" ${kind === 'expense' ? 'selected' : ''}>Gasto previsto</option>
                                     <option value="income" ${kind === 'income' ? 'selected' : ''}>Ingreso previsto</option>
                                 </select>
@@ -8081,11 +8265,11 @@
                         <div class="grid grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-xs font-semibold text-gray-700 mb-1">Grupo</label>
-                                <select id="plan-group" onchange="planningApp._syncCatOptionsByGroup(this.value)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">${groupOpts || `<option value="">Sin grupos</option>`}</select>
+                                <select id="plan-group" onchange="planningApp._syncCatOptionsByGroup(this.value, '')" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"></select>
                             </div>
                             <div>
                                 <label class="block text-xs font-semibold text-gray-700 mb-1">Categoría (opcional)</label>
-                                <select id="plan-cat" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"></select>
+                                <select id="plan-cat" onchange="planningApp._onCatChange()" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"></select>
                             </div>
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
