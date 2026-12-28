@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.4</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.5</span>
                 </h1>
             </div>
             
@@ -111,6 +111,7 @@
         <div id="user-subnav" class="hidden bg-gray-50 border-b border-gray-200">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center overflow-x-auto hide-scrollbar">
                 <button onclick="app.setUserTab('overview')" id="user-tab-overview" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm"><i class="fa-solid fa-house mr-1"></i>Resumen y Saldos</button>
+                <button onclick="app.setUserTab('transactions')" id="user-tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-right-left mr-1"></i>Transacciones</button>
                 <button onclick="app.setUserTab('reports')" id="user-tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
             </div>
         </div>
@@ -1964,7 +1965,7 @@
             _getHeaderMode: () => {
                 if (!store.data) return 'hidden';
                 const isAdmin = !!store.data.settings.isAdmin;
-                if (!isAdmin) return app._userTab === 'reports' ? 'reports' : 'month';
+                if (!isAdmin) return app._userTab === 'reports' ? 'reports' : (app._userTab === 'transactions' ? 'transactions' : 'month');
                 const tab = store.data.settings.activeTab;
                 if (tab === 'reports') return 'reports';
                 if (tab === 'transactions') return 'transactions';
@@ -2130,7 +2131,8 @@
             setUserTab: (tabId) => {
                 const prev = app._userTab;
                 if (prev !== tabId) {
-                    app.syncPeriodToTab(prev === 'reports' ? 'reports' : 'budget', tabId === 'reports' ? 'reports' : 'budget');
+                    const mapTab = (t) => (t === 'reports' || t === 'transactions') ? t : 'budget';
+                    app.syncPeriodToTab(mapTab(prev), mapTab(tabId));
                 }
                 app._userTab = tabId;
                 app.render();
@@ -2192,13 +2194,14 @@
                 } else {
                     document.getElementById('admin-subnav').classList.add('hidden');
                     document.getElementById('user-subnav')?.classList.remove('hidden');
-                    ['overview', 'reports'].forEach(t => {
+                    ['overview', 'transactions', 'reports'].forEach(t => {
                         const el = document.getElementById(`user-tab-${t}`);
                         if (!el) return;
                         if (app._userTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
                         else el.classList.replace('border-emerald-500', 'border-transparent'), el.classList.replace('text-emerald-600', 'text-gray-500');
                     });
                     if (app._userTab === 'reports') reportsApp.render();
+                    else if (app._userTab === 'transactions') app.renderAdminTransactions();
                     else app.renderViewer();
                 }
             },
@@ -2380,6 +2383,8 @@
                 const expected = engine.getExpectedIncome(month);
                 const tba = engine.getToBeAssigned(month);
                 const realCash = roundMoney(tba - expected);
+                const hist = advisor.getHistoricalAverages(6);
+                const avgMonthsLbl = hist.monthsUsed === 1 ? '1 mes' : `${hist.monthsUsed}m`;
                 
                 const nonEmptyGroups = store.data.categoryGroups.filter(g => store.data.categories.some(c => c.groupId === g.id));
                 const grpKeys = nonEmptyGroups.map(g => `budget_grp_${g.id}`);
@@ -2419,7 +2424,10 @@
                                     </div>
                                 </div>
                             </div>
-                            <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 shrink-0 transition-colors w-full sm:w-auto justify-center"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
+                            <div class="flex flex-wrap sm:flex-col lg:flex-row items-stretch sm:items-end lg:items-center gap-2 shrink-0 w-full sm:w-auto">
+                                ${hist.monthsUsed >= 1 ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-4 py-2 rounded-lg text-white text-xs font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
+                                <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
+                            </div>
                         </div>
 
                         <div id="bud-period-bar" class="bg-white rounded-xl shadow-sm border p-2.5 flex flex-col sm:flex-row items-center gap-2 transition-shadow">
@@ -2432,7 +2440,7 @@
                         </div>
                     </div>
                     
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
+                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría / Objetivo mensual</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
                 
                 if(store.data.categoryGroups.length === 0) {
                     html += `<tr><td colspan="4" class="p-8 text-center text-gray-500">No hay categorías configuradas. Ve a "Ajustes y Categorías" para crear tu presupuesto.</td></tr>`;
@@ -2463,19 +2471,29 @@
                         const assigned = store.data.allocations[month]?.[c.id] || 0;
                         const act = engine.getActivity(c.id, month);
                         const disp = engine.getCategoryAvailable(c.id, month);
+                        const avg = hist.monthsUsed >= 1 ? roundMoney(hist.byCategory[c.id] || 0) : 0;
                         
-                        let metaText = `Meta: ${formatCurrency(c.target)}`;
+                        let metaHtml = '';
                         if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
                             let [ty, tm] = c.targetDate.split('-');
                             let monthlyReq = engine.getMonthlyTarget(c, month);
-                            if (monthlyReq === 0 && (roundMoney((c.target || 0) - engine.getCategoryAvailable(c.id, prevMonth)) <= 0)) {
-                                metaText = `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i> Objetivo Completado (${tm}/${ty})</span>`;
-                            } else {
-                                metaText = `Objetivo: ${formatCurrency(c.target)} para ${tm}/${ty} (Sugiere: ${formatCurrency(monthlyReq)})`;
-                            }
+                            const goalText = (monthlyReq === 0 && (roundMoney((c.target || 0) - engine.getCategoryAvailable(c.id, prevMonth)) <= 0))
+                                ? `<span class="text-emerald-600 font-bold"><i class="fa-solid fa-circle-check"></i> Objetivo Completado (${tm}/${ty})</span>`
+                                : `Objetivo: ${formatCurrency(c.target)} para ${tm}/${ty} (Sugiere: ${formatCurrency(monthlyReq)})`;
+                            metaHtml = `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-400"><span>${goalText}</span><button type="button" onclick="settingsApp.openCategoryModal('${c.id}')" class="text-gray-400 hover:text-emerald-600" title="Editar objetivo"><i class="fa-solid fa-pen-to-square text-[10px]"></i></button></div>`;
+                        } else {
+                            const avgBtn = avg > 0
+                                ? `<button type="button" onclick="app.adjustCategoryTargetToAvg('${c.id}')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${Math.abs((Number(c.target) || 0) - avg) < 0.01 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'} transition-colors" title="Ajustar objetivo mensual a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced text-[9px]"></i>Media ${avgMonthsLbl}: ${formatCurrency(avg)}</button>`
+                                : '';
+                            metaHtml = `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-500">
+                                <span class="text-gray-400">Meta:</span>
+                                <input type="number" step="0.01" min="0" value="${(Number(c.target) || 0).toFixed(2)}" onchange="app.updateCategoryTarget('${c.id}', this.value)" class="w-20 border border-gray-200 hover:border-gray-300 focus:border-emerald-500 rounded px-1.5 py-0.5 text-right text-[11px] text-gray-700 outline-none bg-white" title="Objetivo mensual (editable)">
+                                <span class="text-[10px] text-gray-400">€/mes</span>
+                                ${avgBtn}
+                            </div>`;
                         }
 
-                        html += `<tr class="hover:bg-gray-50"><td class="p-4"><div class="font-medium text-gray-900">${escapeHtml(c.name)}</div><div class="text-xs text-gray-400">${metaText}</div></td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" onchange="app.updateAllocation('${month}', '${c.id}', this.value)" class="w-full border border-gray-300 rounded-lg py-1.5 px-2 text-right focus:ring-emerald-500 outline-none text-sm"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span onclick="if(${disp} < 0) app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})" class="px-3 py-1 rounded-full text-sm ${disp < 0 ? 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200' : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100')}">${formatCurrency(disp)}</span></td></tr>`;
+                        html += `<tr class="hover:bg-gray-50"><td class="p-4"><div class="font-medium text-gray-900">${escapeHtml(c.name)}</div>${metaHtml}</td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" onchange="app.updateAllocation('${month}', '${c.id}', this.value)" class="w-full border border-gray-300 rounded-lg py-1.5 px-2 text-right focus:ring-emerald-500 outline-none text-sm"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span onclick="if(${disp} < 0) app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})" class="px-3 py-1 rounded-full text-sm ${disp < 0 ? 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200' : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100')}">${formatCurrency(disp)}</span></td></tr>`;
                     });
                 });
                 document.getElementById('main-content').innerHTML = html + `</tbody></table></div></div>`;
@@ -2491,6 +2509,42 @@
                 const parsed = parseFloat(valStr);
                 store.data.expectedIncome[month] = isNaN(parsed) ? 0 : roundMoney(parsed);
                 store.save(); app.render();
+            },
+            updateCategoryTarget: (catId, valStr) => {
+                const c = (store.data.categories || []).find(x => x.id === catId);
+                if (!c) return;
+                const parsed = parseFloat(valStr);
+                const next = isNaN(parsed) || parsed < 0 ? 0 : roundMoney(parsed);
+                if (roundMoney(Number(c.target) || 0) === next) return;
+                store.pushUndo(`Meta «${c.name}»`);
+                c.target = next;
+                store.save();
+                app.render();
+                ui.showToast(`Meta de «${engine.formatCategoryLabel(c.id)}» actualizada a ${formatCurrency(next)}`, 'success');
+            },
+            adjustCategoryTargetToAvg: (catId) => {
+                const c = (store.data.categories || []).find(x => x.id === catId);
+                if (!c) return;
+                const hist = advisor.getHistoricalAverages(6);
+                if (hist.monthsUsed < 1) return ui.showToast('No hay histórico suficiente para calcular la media', 'info');
+                const avg = roundMoney(hist.byCategory[catId] || 0);
+                if (avg <= 0) return ui.showToast('Sin gastos registrados en los últimos meses para esta categoría', 'info');
+                store.pushUndo(`Ajustar meta a media (${c.name})`);
+                c.target = avg;
+                store.save();
+                app.render();
+                ui.showToast(`Meta de «${engine.formatCategoryLabel(c.id)}» ajustada a la media (${formatCurrency(avg)})`, 'success');
+            },
+            adjustAllTargetsToAvg: () => {
+                const hist = advisor.getHistoricalAverages(6);
+                if (hist.monthsUsed < 1) return ui.showToast('No hay histórico suficiente para calcular medias', 'info');
+                const toUpdate = (store.data.categories || []).filter(c => !c.targetDate && roundMoney(hist.byCategory[c.id] || 0) > 0 && Math.abs((Number(c.target) || 0) - roundMoney(hist.byCategory[c.id] || 0)) >= 0.01);
+                if (toUpdate.length === 0) return ui.showToast('Las metas ya coinciden con la media de los últimos meses', 'info');
+                store.pushUndo(`Ajustar ${toUpdate.length} metas a la media`);
+                toUpdate.forEach(c => { c.target = roundMoney(hist.byCategory[c.id] || 0); });
+                store.save();
+                app.render();
+                ui.showToast(`${toUpdate.length} meta${toUpdate.length === 1 ? '' : 's'} ajustada${toUpdate.length === 1 ? '' : 's'} a la media de los últimos ${hist.monthsUsed} mes(es)`, 'success');
             },
             openCoverModal: (month, targetId, amountNeeded) => {
                 const availMap = {};
@@ -3188,9 +3242,9 @@
                         <button type="button" onclick="app.bulkClearSelectionAndRender()" class="ml-auto px-2 py-1 text-gray-500 hover:text-gray-800" title="Cancelar selección"><i class="fa-solid fa-xmark"></i></button>
                     </div>` : '';
 
+                const isReadOnly = !store.data.settings.isAdmin;
                 const txFormCollapsed = ui.isCollapsed('tx_form');
-                let html = `<div class="max-w-6xl mx-auto space-y-4 pb-20">
-                    <div class="sticky-bar space-y-2.5">
+                const formCardHtml = isReadOnly ? '' : `
                         <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
                             <button type="button" onclick="ui.toggleCollapse('tx_form')" class="w-full text-left px-4 py-2.5 bg-gray-50 hover:bg-gray-100/80 ${txFormCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
                                 <span class="text-xs font-bold uppercase tracking-wide text-gray-700 flex items-center gap-2">
@@ -3218,7 +3272,10 @@
                                     <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
                                 </div>
                             </div>`}
-                        </div>
+                        </div>`;
+                let html = `<div class="max-w-6xl mx-auto space-y-4 pb-20">
+                    <div class="sticky-bar space-y-2.5">
+                        ${formCardHtml}
 
                         <div id="tx-period-bar" class="bg-white rounded-xl shadow-sm border overflow-hidden transition-shadow">
                             <button type="button" onclick="ui.toggleCollapse('tx_period')" class="w-full text-left px-4 py-2 bg-gray-50 hover:bg-gray-100/80 ${txPeriodCollapsed ? '' : 'border-b border-gray-100'} flex items-center justify-between transition-colors">
@@ -3285,16 +3342,16 @@
                                 <input type="checkbox" ${f.excludeTransfers ? 'checked' : ''} onchange="app.setTxFilter('excludeTransfers', this.checked)"> Ocultar ⇄
                             </label>
                             ${(f.q || f.acc || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.excludeTransfers || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
-                            <div class="ml-auto flex items-center gap-1.5">
+                            ${isReadOnly ? '' : `<div class="ml-auto flex items-center gap-1.5">
                                 <button type="button" onclick="transferAuditApp.open()" class="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg font-semibold whitespace-nowrap" title="Analizar coherencia de transferencias internas y emparejar entradas/salidas"><i class="fa-solid fa-scale-balanced mr-1"></i>Analizar ⇄</button>
                                 <button onclick="app.applyRulesToExisting()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
-                            </div>
+                            </div>`}
                         </div>
                         ${selectedCatChipsHtml}
-                        ${bulkBar}
+                        ${isReadOnly ? '' : bulkBar}
                         <div class="flex flex-wrap items-center justify-between text-[11px] text-gray-500 px-1 gap-2">
-                            <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos.</span>
-                            ${txs.length > 0 ? `<button type="button" onclick="app.toggleSelectAllTx(${!allVisibleSelected})" class="text-indigo-600 hover:text-indigo-800 font-semibold">${allVisibleSelected ? 'Desmarcar todas' : 'Seleccionar todas (' + txs.length + ')'}</button>` : ''}
+                            <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos${isReadOnly ? ' (solo lectura)' : ''}.</span>
+                            ${(!isReadOnly && txs.length > 0) ? `<button type="button" onclick="app.toggleSelectAllTx(${!allVisibleSelected})" class="text-indigo-600 hover:text-indigo-800 font-semibold">${allVisibleSelected ? 'Desmarcar todas' : 'Seleccionar todas (' + txs.length + ')'}</button>` : ''}
                         </div>
                     </div>`;
 
@@ -3303,25 +3360,26 @@
                     return `<i class="fa-solid fa-sort-${txSort.dir === 'asc' ? 'up' : 'down'} text-[10px] text-indigo-600 ml-1"></i>`;
                 };
                 const sortLblCls = (col) => `inline-flex items-center uppercase hover:text-indigo-700 transition cursor-pointer group ${txSort.by === col ? 'text-indigo-700 font-bold' : ''}`;
+                const txColSpan = isReadOnly ? 5 : 7;
                 html += `
                     <div class="bg-white rounded-xl shadow-sm border overflow-x-auto"><table class="w-full text-left"><thead class="bg-gray-50 border-b text-xs uppercase text-gray-500"><tr>
-                        <th class="p-3 w-10 text-center"><input type="checkbox" ${allVisibleSelected ? 'checked' : ''} onchange="app.toggleSelectAllTx(this.checked)" title="Seleccionar todas las visibles" class="text-indigo-600"></th>
+                        ${isReadOnly ? '' : `<th class="p-3 w-10 text-center"><input type="checkbox" ${allVisibleSelected ? 'checked' : ''} onchange="app.toggleSelectAllTx(this.checked)" title="Seleccionar todas las visibles" class="text-indigo-600"></th>`}
                         <th class="p-3 w-12 text-center" title="Ordenar por conciliado"><button type="button" onclick="app.setTxSort('cleared')" class="${sortLblCls('cleared')}" aria-label="Ordenar por conciliado"><i class="fa-solid fa-check-double"></i>${sortIcon('cleared')}</button></th>
                         <th class="p-4 whitespace-nowrap"><button type="button" onclick="app.setTxSort('date')" class="${sortLblCls('date')}">Fecha${sortIcon('date')}</button></th>
                         <th class="p-4 whitespace-nowrap"><span class="inline-flex items-center gap-1.5"><button type="button" onclick="app.setTxSort('payee')" class="${sortLblCls('payee')}">Beneficiario${sortIcon('payee')}</button><span class="text-gray-300">/</span><button type="button" onclick="app.setTxSort('category')" class="${sortLblCls('category')}">Categoría${sortIcon('category')}</button></span></th>
                         <th class="p-4 hidden md:table-cell whitespace-nowrap"><button type="button" onclick="app.setTxSort('account')" class="${sortLblCls('account')}">Cuenta${sortIcon('account')}</button></th>
                         <th class="p-4 text-right whitespace-nowrap"><button type="button" onclick="app.setTxSort('amount')" class="${sortLblCls('amount')}">Importe${sortIcon('amount')}</button></th>
-                        <th class="p-4 w-24 text-center">Acción</th>
+                        ${isReadOnly ? '' : `<th class="p-4 w-24 text-center">Acción</th>`}
                     </tr></thead><tbody class="divide-y divide-gray-100 text-sm">`;
                 
                 if(store.data.accounts.length === 0) {
-                    html += `<tr><td colspan="7" class="p-8 text-center text-gray-500">Crea una cuenta en 'Cuentas' antes de añadir transacciones.</td></tr>`;
+                    html += `<tr><td colspan="${txColSpan}" class="p-8 text-center text-gray-500">No hay cuentas configuradas todavía.</td></tr>`;
                 } else if (txs.length === 0) {
-                    html += `<tr><td colspan="7" class="p-8 text-center text-gray-400">No hay movimientos que coincidan con el filtro actual.</td></tr>`;
+                    html += `<tr><td colspan="${txColSpan}" class="p-8 text-center text-gray-400">No hay movimientos que coincidan con el filtro actual.</td></tr>`;
                 } else {
                     txs.forEach(t => { 
                         const isTransfer = t.type === 'transfer' && t.transferAccountId;
-                        const isSel = app._selectedTxIds.has(t.id);
+                        const isSel = !isReadOnly && app._selectedTxIds.has(t.id);
                         const acc = idx.accountMap[t.accountId];
                         const accName = acc ? acc.name : 'Desconocida';
                         const destName = isTransfer ? (idx.accountMap[t.transferAccountId]?.name || 'Desconocida') : '';
@@ -3334,8 +3392,8 @@
                         const editBtn = `<button onclick="app.openEditTx('${t.id}')" class="text-gray-400 hover:text-emerald-600 mr-2" title="Editar transacción"><i class="fa-solid fa-pen-to-square"></i></button>`;
                         const convBtn = isTransfer ? '' : `<button onclick="app.openConvertToTransfer('${t.id}')" class="text-sky-500 hover:text-sky-700 mr-2" title="Convertir a transferencia interna"><i class="fa-solid fa-right-left"></i></button>`;
                         html += `<tr class="${isSel ? 'bg-indigo-50/60' : 'hover:bg-gray-50'}">
-                            <td class="p-3 text-center"><input type="checkbox" ${isSel ? 'checked' : ''} onchange="app.toggleTxSelect('${t.id}', this.checked)" class="text-indigo-600"></td>
-                            <td class="p-3 text-center"><input type="checkbox" ${t.cleared ? 'checked' : ''} onchange="app.toggleTx('${t.id}', this.checked)" class="text-emerald-600" title="Conciliado"></td>
+                            ${isReadOnly ? '' : `<td class="p-3 text-center"><input type="checkbox" ${isSel ? 'checked' : ''} onchange="app.toggleTxSelect('${t.id}', this.checked)" class="text-indigo-600"></td>`}
+                            <td class="p-3 text-center">${isReadOnly ? (t.cleared ? '<i class="fa-solid fa-check text-emerald-600 text-xs" title="Conciliado"></i>' : '<i class="fa-regular fa-clock text-gray-300 text-xs" title="Pendiente"></i>') : `<input type="checkbox" ${t.cleared ? 'checked' : ''} onchange="app.toggleTx('${t.id}', this.checked)" class="text-emerald-600" title="Conciliado">`}</td>
                             <td class="p-4 text-gray-500 whitespace-nowrap">${formatDate(t.date)}</td>
                             <td class="p-4 font-medium">
                                 <div>${escapeHtml(t.payee)} ${authorTag}</div>
@@ -3346,7 +3404,7 @@
                             </td>
                             <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${isTransfer ? 'Interna' : escapeHtml(accName)}</span></td>
                             <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrency(Math.abs(t.amount)) : formatCurrency(t.amount)}</td>
-                            <td class="p-4 text-center whitespace-nowrap">${editBtn}${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>
+                            ${isReadOnly ? '' : `<td class="p-4 text-center whitespace-nowrap">${editBtn}${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>`}
                         </tr>`; 
                     });
                 }
@@ -5612,7 +5670,7 @@
                         <div class="space-y-4">
                             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
                                 <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Usuario — Consulta Familiar (Solo lectura)</div>
-                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas y saldos → detalle por categorías) para que cualquier miembro consulte el estado familiar <strong>sin riesgo de alterar datos</strong>. Además incluye acceso directo a <strong>Informes</strong>.</p>
+                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas y saldos → detalle por categorías) para que cualquier miembro consulte el estado familiar <strong>sin riesgo de alterar datos</strong>. Además incluye acceso directo en solo lectura a <strong>Transacciones</strong> e <strong>Informes</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -5638,11 +5696,11 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-eye-slash text-amber-600 mr-1.5"></i>Privacidad, Categorías e Informes</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-eye-slash text-amber-600 mr-1.5"></i>Privacidad, Transacciones e Informes</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li><strong>Ocultar saldos (icono del ojo arriba):</strong> oculta importes en <strong>todas las pantallas</strong> (<code>•••• €</code>) y difumina los gráficos. La preferencia se guarda solo en tu dispositivo.</li>
                                         <li>Pulsa la cabecera de cualquier grupo para <strong>compactarlo o desplegarlo</strong> (o usa <em>Compactar todo / Expandir todo</em>). Incluso compactado muestra su total <code>gastado / financiado</code> y el disponible.</li>
-                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si es negativo). En la pestaña <strong>Informes</strong> puedes ver gráficos, filtros, exportar CSV o imprimir PDF en modo solo lectura.</li>
+                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si es negativo). En <strong>Transacciones</strong> puedes consultar, filtrar, buscar y ordenar movimientos en modo solo lectura (sin editar ni borrar), y en <strong>Informes</strong> ver gráficos, exportar CSV o imprimir PDF.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -5659,6 +5717,7 @@
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-envelope-open-text text-emerald-600 mr-1.5"></i>1. Presupuesto (Método Base Cero)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li>El recuadro superior muestra el <strong>Disponible para Asignar</strong> (dinero real en cuentas + ingreso previsto como una nómina pendiente, menos lo ya repartido). El objetivo es dejarlo en <strong>0,00 €</strong> dando una función a cada euro.</li>
+                                        <li><strong>Objetivos mensuales editables y media histórica:</strong> puedes modificar la <strong>Meta (€/mes)</strong> de cada categoría directamente desde <em>Presupuesto</em>. Pulsa <strong>Media (Xm)</strong> en una fila para igualar esa categoría a su gasto medio de los últimos meses, o el botón superior <strong>Metas = media</strong> para ajustar todas las categorías sin fecha límite de una vez (con soporte de <em>Deshacer</em>). En objetivos con fecha límite puedes pulsar el icono de lápiz para editarlos.</li>
                                         <li><strong>Auto-asignar:</strong> reparte automáticamente según las metas configuradas (en variables resta el sobrante del mes anterior; en objetivos con fecha calcula la cuota mensual necesaria).</li>
                                         <li><strong>Cubrir Descubierto:</strong> si una categoría queda en rojo (negativo), pulsa sobre su saldo rojo para traspasar dinero desde otra categoría con saldo positivo.</li>
                                     </ul>
@@ -5773,7 +5832,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.4</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.5</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -5781,7 +5840,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.6.4)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.6.5)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
