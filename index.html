@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.1</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.2</span>
                 </h1>
             </div>
             
@@ -1565,9 +1565,11 @@
                 const cashByMonth = {};
                 const accountBalances = {};
                 const categoryMap = {};
+                const groupMap = {};
                 const accountMap = {};
                 const existingHashes = new Set();
 
+                (data.categoryGroups || []).forEach(g => { groupMap[g.id] = g; });
                 (data.categories || []).forEach(c => { categoryMap[c.id] = c; });
                 (data.accounts || []).forEach(a => { accountMap[a.id] = a; });
 
@@ -1634,10 +1636,51 @@
                     cumulativeCash,
                     accountBalances,
                     categoryMap,
+                    groupMap,
                     accountMap,
                     existingHashes
                 };
                 return engine._cache;
+            },
+            getCategoryGroupName: (catId) => {
+                if (!catId) return '';
+                const idx = engine.getIndex();
+                const cat = idx.categoryMap[catId];
+                if (!cat || !cat.groupId) return '';
+                return idx.groupMap[cat.groupId]?.name || '';
+            },
+            formatCategoryLabel: (catId, sep = ' › ') => {
+                if (!catId) return '';
+                const idx = engine.getIndex();
+                const cat = idx.categoryMap[catId];
+                if (!cat) return '';
+                const grpName = cat.groupId ? (idx.groupMap[cat.groupId]?.name || '') : '';
+                return grpName ? `${grpName}${sep}${cat.name}` : cat.name;
+            },
+            buildGroupedCategoryOptions: (selectedId = '', opts = {}) => {
+                const { emptyLabel = null, emptyValue = '', filterFn = null, labelFn = null } = opts;
+                const groups = store.data?.categoryGroups || [];
+                const cats = store.data?.categories || [];
+                const groupIds = new Set(groups.map(g => g.id));
+                const renderOpt = (c) => {
+                    const txt = labelFn ? labelFn(c) : c.name;
+                    return `<option value="${c.id}" ${c.id === selectedId ? 'selected' : ''}>${escapeHtml(txt)}</option>`;
+                };
+                const match = (c) => !filterFn || filterFn(c);
+                let html = '';
+                if (emptyLabel !== null) {
+                    html += `<option value="${escapeHtml(emptyValue)}" ${selectedId === emptyValue ? 'selected' : ''}>${escapeHtml(emptyLabel)}</option>`;
+                }
+                html += groups.map(g => {
+                    const gCats = cats.filter(c => c.groupId === g.id && match(c));
+                    if (!gCats.length) return '';
+                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(renderOpt).join('')}</optgroup>`;
+                }).join('');
+                const orphanCats = cats.filter(c => !groupIds.has(c.groupId) && match(c));
+                if (orphanCats.length) {
+                    html += `<optgroup label="Sin grupo">${orphanCats.map(renderOpt).join('')}</optgroup>`;
+                }
+                return html;
             },
             getMonthsUpTo: (targetMonth) => {
                 const idx = engine.getIndex();
@@ -1935,7 +1978,7 @@
                             const otherName = idx.accountMap[otherId]?.name || 'Otra cuenta';
                             badge = `<span class="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded text-[10px]">⇄ ${displayAmt < 0 ? 'A' : 'De'} ${escapeHtml(otherName)}</span>`;
                         } else if (t.categoryId && idx.categoryMap[t.categoryId]) {
-                            badge = `<span class="bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(idx.categoryMap[t.categoryId].name)}</span>`;
+                            badge = `<span class="bg-gray-100 text-gray-500 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(engine.formatCategoryLabel(t.categoryId))}</span>`;
                         }
                         body += `
                         <div class="flex justify-between items-center border-b border-gray-100 pb-3 last:border-0 last:pb-0">
@@ -2319,10 +2362,11 @@
                 store.save(); app.render();
             },
             openCoverModal: (month, targetId, amountNeeded) => {
-                let opts = '';
-                store.data.categories.forEach(c => {
-                    const avail = engine.getCategoryAvailable(c.id, month);
-                    if(c.id !== targetId && avail > 0) opts += `<option value="${c.id}">${escapeHtml(c.name)} (${formatCurrency(avail)} disp.)</option>`;
+                const availMap = {};
+                store.data.categories.forEach(c => { availMap[c.id] = engine.getCategoryAvailable(c.id, month); });
+                const opts = engine.buildGroupedCategoryOptions('', {
+                    filterFn: (c) => c.id !== targetId && availMap[c.id] > 0,
+                    labelFn: (c) => `${c.name} (${formatCurrency(availMap[c.id])} disp.)`
                 });
                 if(!opts) return ui.showToast("Sin saldo positivo para cubrir", "error");
                 ui.showModal('Cubrir Descubierto', `<p class="mb-4 text-sm text-gray-600">Mueve dinero para cubrir <strong>${formatCurrency(-amountNeeded)}</strong>.</p><select id="cov-src" class="w-full p-2 border rounded-lg mb-4">${opts}</select><input type="number" step="0.01" id="cov-amt" value="${Number(amountNeeded).toFixed(2)}" class="w-full p-2 border rounded-lg">`, `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-50 rounded-lg border">Cancelar</button><button onclick="app.executeCover('${month}', '${targetId}')" class="px-4 py-2 bg-emerald-600 text-white rounded-lg">Cubrir</button>`);
@@ -2523,14 +2567,7 @@
                 const t = store.data.transactions.find(x => x.id === txId);
                 if (!t) return;
                 const isTrf = t.type === 'transfer' && t.transferAccountId;
-                const groupIds = new Set(store.data.categoryGroups.map(g => g.id));
-                const groupedCatOpts = store.data.categoryGroups.map(g => {
-                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
-                    if (!gCats.length) return '';
-                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
-                }).join('');
-                const orphanCatOpts = store.data.categories.filter(c => !groupIds.has(c.groupId)).map(c => `<option value="${c.id}" ${c.id === t.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
-                const catOpts = `<option value="">-- Ingreso a Asignar / Sin cat. --</option>` + groupedCatOpts + orphanCatOpts;
+                const catOpts = engine.buildGroupedCategoryOptions(t.categoryId || '', { emptyLabel: '-- Ingreso a Asignar / Sin cat. --' });
                 const accOpts = (sel) => store.data.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
                 const displayAmt = isTrf ? Math.abs(Number(t.amount) || 0) : (Number(t.amount) || 0);
 
@@ -2807,7 +2844,7 @@
                         if (!matchedCat) return false;
                     }
                     if (qNorm) {
-                        const hay = engine.normalizePayee(`${t.payee} ${idx.accountMap[t.accountId]?.name || ''} ${t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : ''}`);
+                        const hay = engine.normalizePayee(`${t.payee} ${idx.accountMap[t.accountId]?.name || ''} ${t.categoryId ? engine.formatCategoryLabel(t.categoryId, ' ') : ''}`);
                         if (!hay.includes(qNorm)) return false;
                     }
                     return true;
@@ -2818,8 +2855,8 @@
                 const allVisibleSelected = txs.length > 0 && visibleSelectedCount === txs.length;
                 const totalSelected = app._selectedTxIds.size;
 
-                let catOpts = `<option value="">-- Ingreso a Asignar --</option>`, accOpts = '';
-                store.data.categories.forEach(c => catOpts += `<option value="${c.id}">${escapeHtml(c.name)}</option>`);
+                const catOpts = engine.buildGroupedCategoryOptions('', { emptyLabel: '-- Ingreso a Asignar --' });
+                let accOpts = '';
                 store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
                 const accFilterOpts = `<option value="">Todas las cuentas</option>` + store.data.accounts.map(a => `<option value="${a.id}" ${a.id === f.acc ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
                 const specialCatLabels = {
@@ -2827,7 +2864,7 @@
                     '__income_unassigned__': 'Ingreso a asignar',
                     '__transfer__': '⇄ Transferencia interna'
                 };
-                const getCatTokenLabel = (tok) => specialCatLabels[tok] || (idx.categoryMap[tok]?.name || 'Categoría');
+                const getCatTokenLabel = (tok) => specialCatLabels[tok] || (engine.formatCategoryLabel(tok) || 'Categoría');
                 let catBtnLabel = 'Todas las categorías';
                 if (selectedCats.length === 1) {
                     catBtnLabel = getCatTokenLabel(selectedCats[0]);
@@ -2955,7 +2992,7 @@
                     <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs">
                         <span class="font-bold text-indigo-800 mr-1"><i class="fa-solid fa-check-square mr-1"></i>${totalSelected} seleccionada${totalSelected > 1 ? 's' : ''}</span>
                         <div class="flex items-center gap-1">
-                            <select id="bulk-cat" class="border border-indigo-200 rounded-lg px-2 py-1 bg-white text-xs">${`<option value="">Sin categoría</option>` + store.data.categories.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</select>
+                            <select id="bulk-cat" class="border border-indigo-200 rounded-lg px-2 py-1 bg-white text-xs">${engine.buildGroupedCategoryOptions('', { emptyLabel: 'Sin categoría' })}</select>
                             <button type="button" onclick="app.bulkApplyCategory()" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg font-semibold">Categoría</button>
                         </div>
                         <div class="flex items-center gap-1">
@@ -3035,7 +3072,10 @@
 
                         <!-- Barra de filtros y acciones masivas -->
                         <div class="bg-white rounded-xl shadow-sm border p-3 flex flex-wrap items-center gap-2 text-xs">
-                            <input type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." onchange="app.setTxFilter('q', this.value)" class="border rounded-lg px-2.5 py-1.5 text-xs flex-1 min-w-[140px]">
+                            <div class="relative flex-1 min-w-[140px]">
+                                <input id="tx-search-q" type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." oninput="document.getElementById('tx-search-clear')?.classList.toggle('hidden', !this.value)" onchange="app.setTxFilter('q', this.value)" onkeydown="if(event.key==='Escape' && this.value){this.value=''; app.setTxFilter('q', '');}" class="border rounded-lg pl-2.5 pr-7 py-1.5 text-xs w-full">
+                                <button id="tx-search-clear" type="button" onmousedown="event.preventDefault();" onclick="const el=document.getElementById('tx-search-q'); if(el) el.value=''; app.setTxFilter('q', '');" class="${f.q ? '' : 'hidden'} absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 px-1 leading-none" title="Borrar búsqueda" aria-label="Borrar búsqueda"><i class="fa-solid fa-xmark"></i></button>
+                            </div>
                             <select onchange="app.setTxFilter('acc', this.value)" class="border rounded-lg px-2 py-1.5 text-xs max-w-[180px]">${accFilterOpts}</select>
                             ${catFilterMultiHtml}
                             <select onchange="app.setTxFilter('month', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${monthFilterOpts}</select>
@@ -3089,9 +3129,10 @@
                         const accName = acc ? acc.name : 'Desconocida';
                         const destName = isTransfer ? (idx.accountMap[t.transferAccountId]?.name || 'Desconocida') : '';
                         const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
+                        const catGrpName = cat && cat.groupId ? (idx.groupMap[cat.groupId]?.name || '') : '';
                         const badge = isTransfer
                             ? `<span class="bg-sky-50 text-sky-700 px-1.5 py-0.5 rounded text-[10px] font-medium">⇄ ${escapeHtml(accName)} → ${escapeHtml(destName)}</span>`
-                            : (cat ? `<span class="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px]">${escapeHtml(cat.name)}</span>` : (t.amount > 0 ? `<span class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px]">Ingreso a asignar</span>` : `<span class="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[10px]">Sin categoría</span>`));
+                            : (cat ? `<span class="bg-emerald-50 text-emerald-700 px-1.5 py-0.5 rounded text-[10px]">${catGrpName ? `<span class="opacity-70">${escapeHtml(catGrpName)} › </span>` : ''}${escapeHtml(cat.name)}</span>` : (t.amount > 0 ? `<span class="bg-indigo-50 text-indigo-700 px-1.5 py-0.5 rounded text-[10px]">Ingreso a asignar</span>` : `<span class="bg-amber-50 text-amber-700 px-1.5 py-0.5 rounded text-[10px]">Sin categoría</span>`));
                         const authorTag = t.author ? `<span class="text-[10px] text-gray-400">· ${escapeHtml(t.author)}</span>` : '';
                         const editBtn = `<button onclick="app.openEditTx('${t.id}')" class="text-gray-400 hover:text-emerald-600 mr-2" title="Editar transacción"><i class="fa-solid fa-pen-to-square"></i></button>`;
                         const convBtn = isTransfer ? '' : `<button onclick="app.openConvertToTransfer('${t.id}')" class="text-sky-500 hover:text-sky-700 mr-2" title="Convertir a transferencia interna"><i class="fa-solid fa-right-left"></i></button>`;
@@ -3699,17 +3740,16 @@
                 });
                 const selCatOpts = `<option value="__none__">Categoría…</option>` +
                     (catCounts.has('') ? `<option value="">Sin categoría (${catCounts.get('')})</option>` : '') +
-                    store.data.categories
-                        .filter(c => catCounts.has(c.id))
-                        .map(c => `<option value="${c.id}">${escapeHtml(c.name)} (${catCounts.get(c.id)})</option>`)
-                        .join('');
+                    engine.buildGroupedCategoryOptions('', {
+                        filterFn: (c) => catCounts.has(c.id),
+                        labelFn: (c) => `${c.name} (${catCounts.get(c.id)})`
+                    });
 
                 const colOpts = (sel, allowNone = false) =>
                     (allowNone ? `<option value="-1" ${sel === -1 ? 'selected' : ''}>-- Ninguna --</option>` : '') +
                     meta.headers.map((h, i) => `<option value="${i}" ${i === sel ? 'selected' : ''}>${escapeHtml(h)}</option>`).join('');
 
-                const buildCatOpts = (selected) => `<option value="">Sin categoría</option>` +
-                    store.data.categories.map(c => `<option value="${c.id}" ${c.id === selected ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                const buildCatOpts = (selected) => engine.buildGroupedCategoryOptions(selected || '', { emptyLabel: 'Sin categoría' });
 
                 const matchesView = (r) => {
                     if (viewFilter === 'selected') return !!r.selected;
@@ -4381,12 +4421,7 @@
                 // --- REGLAS DE AUTO-CATEGORIZACIÓN ---
                 const rules = store.data.payeeRules || [];
                 const rulesCollapsed = ui.isCollapsed('settings_rules');
-                const grpIdsSet = new Set(store.data.categoryGroups.map(g => g.id));
-                const catOpts = store.data.categoryGroups.map(g => {
-                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
-                    if (!gCats.length) return '';
-                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
-                }).join('') + store.data.categories.filter(c => !grpIdsSet.has(c.groupId)).map(c => `<option value="${c.id}">${escapeHtml(c.name)}</option>`).join('');
+                const catOpts = engine.buildGroupedCategoryOptions('');
                 const idx = engine.getIndex();
                 const rulesSort = settingsApp._rulesSort || { by: '', dir: 'asc' };
                 const sortArrow = (k) => rulesSort.by === k ? (rulesSort.dir === 'asc' ? ' ↑' : ' ↓') : '';
@@ -4395,13 +4430,18 @@
                     ? `<div class="text-xs text-gray-400 italic py-2">Sin reglas todavía. Añade una (ej. "MERCADONA" → Supermercado) para auto-categorizar CSV y movimientos manuales.</div>`
                     : rules.map((r, i) => {
                         const dateBadge = r.createdAt ? `<span class="text-[10px] text-gray-400 hidden sm:inline">${new Date(r.createdAt).toLocaleDateString('es-ES')}</span>` : '';
+                        const catObj = idx.categoryMap[r.categoryId];
+                        const grpName = catObj && catObj.groupId ? (idx.groupMap[catObj.groupId]?.name || '') : '';
+                        const ruleCatHtml = catObj
+                            ? `${grpName ? `<span class="opacity-70">${escapeHtml(grpName)} › </span>` : ''}${escapeHtml(catObj.name)}`
+                            : 'Categoría eliminada';
                         return `
                         <div class="flex justify-between items-center py-2 border-b border-gray-100 last:border-0 text-sm gap-2">
                             <div class="flex items-center gap-2 flex-wrap min-w-0">
                                 <span class="text-[10px] font-bold text-gray-400 w-5 text-right shrink-0">${i + 1}.</span>
                                 <span class="font-mono text-xs bg-gray-100 px-2 py-0.5 rounded">${escapeHtml(r.pattern)}</span>
                                 <i class="fa-solid fa-arrow-right text-[10px] text-gray-400"></i>
-                                <span class="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded text-xs font-medium">${escapeHtml(idx.categoryMap[r.categoryId]?.name || 'Categoría eliminada')}</span>
+                                <span class="bg-emerald-50 text-emerald-700 px-2 py-0.5 rounded text-xs font-medium">${ruleCatHtml}</span>
                                 ${dateBadge}
                             </div>
                             <div class="flex items-center gap-1 shrink-0">
@@ -4460,13 +4500,7 @@
             openEditRule: (id) => {
                 const r = (store.data.payeeRules || []).find(x => x.id === id);
                 if (!r) return;
-                const groupIds = new Set(store.data.categoryGroups.map(g => g.id));
-                const groupedCatOpts = store.data.categoryGroups.map(g => {
-                    const gCats = store.data.categories.filter(c => c.groupId === g.id);
-                    if (!gCats.length) return '';
-                    return `<optgroup label="${escapeHtml(g.name)}">${gCats.map(c => `<option value="${c.id}" ${c.id === r.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('')}</optgroup>`;
-                }).join('');
-                const orphanCatOpts = store.data.categories.filter(c => !groupIds.has(c.groupId)).map(c => `<option value="${c.id}" ${c.id === r.categoryId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                const catOpts = engine.buildGroupedCategoryOptions(r.categoryId || '');
                 const body = `
                     <div class="space-y-3 text-sm">
                         <div>
@@ -4476,7 +4510,7 @@
                         </div>
                         <div>
                             <label class="block text-xs text-gray-500 mb-1">Categoría asignada</label>
-                            <select id="erule-cat" class="w-full border border-gray-300 rounded-lg p-2 text-sm">${groupedCatOpts}${orphanCatOpts}</select>
+                            <select id="erule-cat" class="w-full border border-gray-300 rounded-lg p-2 text-sm">${catOpts}</select>
                         </div>
                     </div>`;
                 const footer = `
@@ -4538,8 +4572,8 @@
                         return mul * engine.normalizePayee(a.pattern).localeCompare(engine.normalizePayee(b.pattern), 'es');
                     }
                     if (by === 'category') {
-                        const ca = engine.normalizePayee(idx.categoryMap[a.categoryId]?.name || 'zzz');
-                        const cb = engine.normalizePayee(idx.categoryMap[b.categoryId]?.name || 'zzz');
+                        const ca = engine.normalizePayee(engine.formatCategoryLabel(a.categoryId, ' ') || 'zzz');
+                        const cb = engine.normalizePayee(engine.formatCategoryLabel(b.categoryId, ' ') || 'zzz');
                         const cmp = ca.localeCompare(cb, 'es');
                         if (cmp !== 0) return mul * cmp;
                         return engine.normalizePayee(a.pattern).localeCompare(engine.normalizePayee(b.pattern), 'es');
@@ -4909,8 +4943,7 @@
             openRuleSuggestions: () => {
                 const { fromCategorized, fromUncategorized } = engine.discoverRuleSuggestions(2, 0.8);
                 const buildCatOptions = (selId) =>
-                    `<option value="">-- Elegir categoría --</option>` +
-                    store.data.categories.map(c => `<option value="${c.id}" ${c.id === selId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                    engine.buildGroupedCategoryOptions(selId || '', { emptyLabel: '-- Elegir categoría --' });
 
                 const renderRows = (list, prefix, requireSelect) => {
                     if (list.length === 0) return `<div class="text-xs text-gray-400 italic py-2">Sin nuevos patrones detectados en este bloque.</div>`;
@@ -5242,8 +5275,7 @@
                     if (uncatTxs.length === 0) {
                         body += `<div class="text-center py-8 text-emerald-700 bg-emerald-50 rounded-xl"><i class="fa-solid fa-circle-check text-3xl mb-2"></i><div class="font-semibold">¡Todo está categorizado!</div><div class="text-xs text-emerald-600 mt-1">Puedes continuar al paso de conciliación de saldos.</div></div>`;
                     } else {
-                        const catOpts = (sel) => `<option value="">-- Dejar sin asignar --</option>` +
-                            store.data.categories.map(c => `<option value="${c.id}" ${c.id === sel ? 'selected' : ''}>${escapeHtml(c.name)}</option>`).join('');
+                        const catOpts = (sel) => engine.buildGroupedCategoryOptions(sel || '', { emptyLabel: '-- Dejar sin asignar --' });
                         body += `<p class="text-xs text-gray-500">Asigna categoría a los movimientos pendientes. Marca "Regla" para recordarlo en futuras importaciones.</p><div class="space-y-2 max-h-[45vh] overflow-y-auto pr-1">`;
                         uncatTxs.forEach(t => {
                             const sel = reviewApp._uncatAssignments[t.id] || '';
@@ -5441,8 +5473,8 @@
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Ahorro e Inversión vs. Transferencia:</strong> las transferencias internas no llevan categoría ni afectan a Informes. Si tu cuenta de ahorro está dada de alta en la app, regístralo como <em>⇄ Transferencia interna</em> y <strong>asigna</strong> ese importe al sobre <em>Ahorro e Inversión</em> en Presupuesto; si envías dinero a un bróker o plataforma externa no registrada, regístralo como movimiento normal negativo en esa categoría.</li>
                                         <li><strong>Analizar ⇄ (coherencia de transferencias):</strong> en <em>Transacciones</em>, pulsa <strong>Analizar ⇄</strong> para comprobar pares de entrada/salida entre distintas cuentas con un <strong>desfase configurable de días</strong> (ideal para transferencias internacionales). Separa <em>Fallos auto-corregibles</em> (pares sin enlazar, duplicados, transferencias con categoría o inválidas), <em>Dudas</em> (múltiples coincidencias o movimientos sin contrapartida) y <em>Coherentes</em>, permitiendo autocorregir <strong>todos, los seleccionados o uno por uno</strong> (con soporte de <em>Deshacer</em>).</li>
-                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable de categorías), <em>Solo sin categoría</em>, <strong>Ocultar ⇄</strong> (para esconder transferencias internas) o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>, con casilla <strong>|Valor abs.|</strong> para ignorar el signo, ej. <code>680</code> muestra <code>+680</code> y <code>-680</code>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
-                                        <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría (<strong>agrupadas por grupo</strong>), cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática.</li>
+                                        <li><strong>Filtros y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, grupo o categoría (con botón <strong>×</strong> dentro del buscador y tecla <code>Esc</code> para borrar la búsqueda y recuperar los movimientos), <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable de categorías), <em>Solo sin categoría</em>, <strong>Ocultar ⇄</strong> (para esconder transferencias internas) o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>, con casilla <strong>|Valor abs.|</strong> para ignorar el signo, ej. <code>680</code> muestra <code>+680</code> y <code>-680</code>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes.</li>
+                                        <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría, cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática. En toda la app, las categorías muestran el esquema <strong>Grupo › Categoría</strong> (y los desplegables las agrupan igual que en Configuración).</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
                                     </ul>
                                 </div>
@@ -5544,7 +5576,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.1</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.2</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -5552,7 +5584,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.6.1)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.6.2)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -5641,13 +5673,13 @@
                     const amt = Math.abs(Number(t.amount) || 0);
                     grandTotal += amt;
                     const cat = t.categoryId ? idx.categoryMap[t.categoryId] : null;
-                    let key = 'uncat', label = 'Sin categoría';
+                    let key = 'uncat', label = 'Sin categoría', groupName = '';
                     if (byGroup) {
                         if (cat && groupMap[cat.groupId]) { key = cat.groupId; label = groupMap[cat.groupId]; }
                     } else if (cat) {
-                        key = cat.id; label = cat.name;
+                        key = cat.id; label = cat.name; groupName = groupMap[cat.groupId] || '';
                     }
-                    if (!totals[key]) totals[key] = { key, label, amount: 0 };
+                    if (!totals[key]) totals[key] = { key, label, groupName, amount: 0 };
                     totals[key].amount += amt;
                 }
 
@@ -5768,7 +5800,7 @@
                 const rows = txs.map(t => [
                     t.date,
                     esc(t.payee),
-                    esc(t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '') : (t.amount > 0 ? 'Ingreso' : 'Sin categoria')),
+                    esc(t.categoryId ? (engine.formatCategoryLabel(t.categoryId) || '') : (t.amount > 0 ? 'Ingreso' : 'Sin categoria')),
                     esc(idx.accountMap[t.accountId]?.name || ''),
                     roundMoney(t.amount).toFixed(2).replace('.', ','),
                     t.cleared ? 'Si' : 'No',
@@ -6241,7 +6273,7 @@
                 const sortBy = ctx.sortBy || 'amount';
                 const sortDir = ctx.sortDir || ((sortBy === 'amount' || sortBy === 'date') ? 'desc' : 'asc');
                 const mul = sortDir === 'asc' ? 1 : -1;
-                const getCatLabel = (t) => t.categoryId ? (idx.categoryMap[t.categoryId]?.name || '—') : (t.amount > 0 ? 'Ingreso a asignar' : 'Sin categoría');
+                const getCatLabel = (t) => t.categoryId ? (engine.formatCategoryLabel(t.categoryId) || '—') : (t.amount > 0 ? 'Ingreso a asignar' : 'Sin categoría');
                 const getAccLabel = (t) => idx.accountMap[t.accountId]?.name || '—';
                 const txs = [...(ctx.txs || [])].sort((a, b) => {
                     if (sortBy === 'date') {
@@ -6491,10 +6523,11 @@
                             ? `<span class="ml-1.5 text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.5 rounded font-semibold" title="Ritmo mensual ${it.deltaPct}% por encima de la media">▲ +${it.deltaPct}% vs media</span>`
                             : (it.histAvg > 0 && it.deltaPct <= -15 ? `<span class="ml-1.5 text-[10px] bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded font-semibold">▼ ${it.deltaPct}%</span>` : '');
                         const safeKey = String(it.key).replace(/'/g, "\\'");
-                        const safeLabel = String(it.label).replace(/'/g, "\\'");
+                        const fullCatLabel = (!reportsApp._byGroup && it.groupName) ? `${it.groupName} › ${it.label}` : it.label;
+                        const safeLabel = String(fullCatLabel).replace(/'/g, "\\'");
                         return `<button type="button" onclick="reportsApp.drillCategory('${safeKey}', '${safeLabel}')" class="w-full text-left flex items-center justify-between py-2 px-1.5 -mx-1.5 rounded-lg border-b border-gray-100 last:border-0 text-xs hover:bg-emerald-50/70 transition-colors cursor-pointer group">
                             <div class="min-w-0 pr-2 flex-1">
-                                <div class="font-medium text-gray-800 truncate group-hover:text-emerald-700">${escapeHtml(it.label)}${anomBadge}</div>
+                                <div class="font-medium text-gray-800 truncate group-hover:text-emerald-700">${(!reportsApp._byGroup && it.groupName) ? `<span class="text-[10px] text-gray-400 font-normal mr-1">${escapeHtml(it.groupName)} ›</span>` : ''}${escapeHtml(it.label)}${anomBadge}</div>
                                 <div class="w-full bg-gray-100 rounded-full h-1.5 mt-1"><div class="bg-emerald-500 h-1.5 rounded-full" style="width:${Math.min(100, it.pct)}%"></div></div>
                             </div>
                             <div class="text-right shrink-0">
@@ -6841,7 +6874,7 @@
                             recs.push({
                                 severity: 'medium',
                                 icon: 'fa-scale-unbalanced',
-                                title: `Meta ajustada en «${c.name}»`,
+                                title: `Meta ajustada en «${engine.formatCategoryLabel(c.id)}»`,
                                 detail: `En los últimos ${hist.monthsUsed} mes(es) promediaste ${formatCurrency(avg)}/mes frente a una meta de ${formatCurrency(target)} (+${formatCurrency(roundMoney(avg - target))}).`,
                                 actionLabel: `Ajustar meta a ${formatCurrency(suggested)}`,
                                 catId: c.id,
@@ -6861,7 +6894,7 @@
                         recs.push({
                             severity: 'high',
                             icon: 'fa-bullseye',
-                            title: `Objetivo «${c.name}» requiere +${formatCurrency(diff)} este mes`,
+                            title: `Objetivo «${engine.formatCategoryLabel(c.id)}» requiere +${formatCurrency(diff)} este mes`,
                             detail: `Para llegar a ${formatCurrency(c.target)} en ${c.targetDate}, conviene asignar ${formatCurrency(req)}/mes (ahora tienes ${formatCurrency(assigned)}).`
                         });
                     }
@@ -7050,7 +7083,7 @@
                 if (!c) return;
                 c.target = newTarget;
                 store.save();
-                ui.showToast(`Meta de «${c.name}» actualizada a ${formatCurrency(newTarget)}`, 'success');
+                ui.showToast(`Meta de «${engine.formatCategoryLabel(c.id)}» actualizada a ${formatCurrency(newTarget)}`, 'success');
                 advisorApp.render();
             },
             updateWhatIf: (key, val) => {
