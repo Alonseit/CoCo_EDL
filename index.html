@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.5</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.1</span>
                 </h1>
             </div>
             
@@ -113,6 +113,7 @@
                 <button onclick="app.setUserTab('overview')" id="user-tab-overview" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm"><i class="fa-solid fa-house mr-1"></i>Resumen y Saldos</button>
                 <button onclick="app.setUserTab('transactions')" id="user-tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-right-left mr-1"></i>Transacciones</button>
                 <button onclick="app.setUserTab('reports')" id="user-tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
+                <button onclick="app.setUserTab('planning')" id="user-tab-planning" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
             </div>
         </div>
 
@@ -123,6 +124,7 @@
                     <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm">Presupuesto</button>
                     <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Transacciones</button>
                     <button onclick="app.setTab('reports')" id="tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
+                    <button onclick="app.setTab('planning')" id="tab-planning" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
                     <button onclick="app.setTab('advisor')" id="tab-advisor" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-lightbulb mr-1"></i>Asesor</button>
                     <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Cuentas</button>
                     <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Ajustes y Reglas</button>
@@ -1299,6 +1301,7 @@
                     payeeRules: [],
                     reviews: [],
                     recurringItems: [],
+                    plannedItems: [],
                     allocations: { [tm]: { 'cat_1': 1000, 'cat_2': 450 } },
                     expectedIncome: {},
                     settings: { lastReconciled: `${tm}-01`, currentMonth: tm, isAdmin: true, activeTab: 'settings', lastModified: Date.now(), schemaVersion: 3 }
@@ -1812,6 +1815,7 @@
                     if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
                     if (!Array.isArray(store.data.reviews)) store.data.reviews = [];
                     if (!Array.isArray(store.data.recurringItems)) store.data.recurringItems = [];
+                    if (!Array.isArray(store.data.plannedItems)) store.data.plannedItems = [];
                     if (!store.data.settings) store.data.settings = {};
                     store.data.settings.schemaVersion = 3;
                     // Al abrir la app, posicionarse siempre en el mes real actual (sin alterar histórico ni lastReconciled)
@@ -1965,7 +1969,7 @@
             _getHeaderMode: () => {
                 if (!store.data) return 'hidden';
                 const isAdmin = !!store.data.settings.isAdmin;
-                if (!isAdmin) return app._userTab === 'reports' ? 'reports' : (app._userTab === 'transactions' ? 'transactions' : 'month');
+                if (!isAdmin) return app._userTab === 'reports' ? 'reports' : (app._userTab === 'transactions' ? 'transactions' : (app._userTab === 'planning' ? 'hidden' : 'month'));
                 const tab = store.data.settings.activeTab;
                 if (tab === 'reports') return 'reports';
                 if (tab === 'transactions') return 'transactions';
@@ -2177,7 +2181,7 @@
                 if (isAdmin) {
                     document.getElementById('admin-subnav').classList.remove('hidden');
                     document.getElementById('user-subnav')?.classList.add('hidden');
-                    ['budget', 'transactions', 'reports', 'advisor', 'accounts', 'settings', 'data', 'help'].forEach(t => {
+                    ['budget', 'transactions', 'reports', 'planning', 'advisor', 'accounts', 'settings', 'data', 'help'].forEach(t => {
                         const el = document.getElementById(`tab-${t}`);
                         if (!el) return;
                         if(store.data.settings.activeTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
@@ -2186,6 +2190,7 @@
                     if(store.data.settings.activeTab === 'budget') app.renderAdminBudget();
                     else if(store.data.settings.activeTab === 'transactions') app.renderAdminTransactions();
                     else if(store.data.settings.activeTab === 'reports') reportsApp.render();
+                    else if(store.data.settings.activeTab === 'planning') planningApp.render();
                     else if(store.data.settings.activeTab === 'advisor') advisorApp.render();
                     else if(store.data.settings.activeTab === 'accounts') app.renderAdminAccounts();
                     else if(store.data.settings.activeTab === 'settings') settingsApp.renderAdminSettings();
@@ -2194,7 +2199,7 @@
                 } else {
                     document.getElementById('admin-subnav').classList.add('hidden');
                     document.getElementById('user-subnav')?.classList.remove('hidden');
-                    ['overview', 'transactions', 'reports'].forEach(t => {
+                    ['overview', 'transactions', 'reports', 'planning'].forEach(t => {
                         const el = document.getElementById(`user-tab-${t}`);
                         if (!el) return;
                         if (app._userTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
@@ -2202,6 +2207,7 @@
                     });
                     if (app._userTab === 'reports') reportsApp.render();
                     else if (app._userTab === 'transactions') app.renderAdminTransactions();
+                    else if (app._userTab === 'planning') planningApp.render();
                     else app.renderViewer();
                 }
             },
@@ -5670,7 +5676,7 @@
                         <div class="space-y-4">
                             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
                                 <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Usuario — Consulta Familiar (Solo lectura)</div>
-                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas y saldos → detalle por categorías) para que cualquier miembro consulte el estado familiar <strong>sin riesgo de alterar datos</strong>. Además incluye acceso directo en solo lectura a <strong>Transacciones</strong> e <strong>Informes</strong>.</p>
+                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas y saldos → detalle por categorías) para que cualquier miembro consulte el estado familiar <strong>sin riesgo de alterar datos</strong>. Además incluye acceso directo en solo lectura a <strong>Transacciones</strong>, <strong>Informes</strong> y <strong>Planificación</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -5696,11 +5702,11 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-eye-slash text-amber-600 mr-1.5"></i>Privacidad, Transacciones e Informes</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-eye-slash text-amber-600 mr-1.5"></i>Privacidad, Transacciones, Informes y Planificación</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li><strong>Ocultar saldos (icono del ojo arriba):</strong> oculta importes en <strong>todas las pantallas</strong> (<code>•••• €</code>) y difumina los gráficos. La preferencia se guarda solo en tu dispositivo.</li>
                                         <li>Pulsa la cabecera de cualquier grupo para <strong>compactarlo o desplegarlo</strong> (o usa <em>Compactar todo / Expandir todo</em>). Incluso compactado muestra su total <code>gastado / financiado</code> y el disponible.</li>
-                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si es negativo). En <strong>Transacciones</strong> puedes consultar, filtrar, buscar y ordenar movimientos en modo solo lectura (sin editar ni borrar), y en <strong>Informes</strong> ver gráficos, exportar CSV o imprimir PDF.</li>
+                                        <li><strong>Arco verde:</strong> disponible; <strong>arco rojo:</strong> gastado (o descubierto si es negativo). En <strong>Transacciones</strong> puedes consultar, filtrar, buscar y ordenar movimientos en solo lectura; en <strong>Informes</strong> ver gráficos, exportar CSV o imprimir PDF; y en <strong>Planificación</strong> consultar el calendario futuro de previsión (ingresos, gastos y movimientos previstos) sin poder modificarlos.</li>
                                     </ul>
                                 </div>
                             </div>
@@ -5771,6 +5777,15 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2 md:col-span-2">
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-calendar-days text-indigo-600 mr-1.5"></i>6b. Planificación (Calendario futuro por categoría)</h4>
+                                    <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
+                                        <li><strong>Independiente de las transacciones reales y del Asesor:</strong> proyecta un calendario mensual futuro (6, 12 o 24 meses) basado en la media histórica real por categoría (3, 6 o 12 meses) y en tu lista propia de <em>Movimientos previstos</em>.</li>
+                                        <li><strong>Alta de movimientos previstos (solo Admin):</strong> añade ingresos o gastos <em>puntuales</em> o recurrentes (<em>mensual, trimestral, semestral, anual</em>), con mes de inicio y fin opcional, asignados siempre a un <strong>Grupo</strong> y opcionalmente a una <strong>Categoría</strong>.</li>
+                                        <li><strong>Ajuste automático sin duplicar:</strong> si el movimiento tiene categoría, se aplica y se descuenta de su media histórica (<code>previsto + max(0, histórico − previsto)</code>). Si solo tiene grupo, se reparte <strong>proporcionalmente al peso histórico</strong> de sus categorías (o a partes iguales si el grupo no tiene histórico). Pulsa cualquier celda para auditar el desglose.</li>
+                                        <li><strong>Modo Usuario:</strong> los miembros de la familia pueden consultar el gráfico, el calendario y la lista de previstos en <em>solo lectura</em>.</li>
+                                    </ul>
+                                </div>
+                                <div class="bg-white border rounded-xl p-4 space-y-2 md:col-span-2">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-database text-amber-600 mr-1.5"></i>7. Base de Datos y CSV Inteligente (Sabadell / BBVA / Revolut)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li>Sube directamente <strong>.xls (Sabadell)</strong>, <strong>.xlsx (BBVA)</strong> o <strong>.csv (Revolut ES/EN)</strong>; todo se lee localmente en tu navegador sin subir archivos a terceros. Salta líneas iniciales y omite movimientos <em>PENDING / REVERTED / DECLINED</em> en Revolut.</li>
@@ -5832,7 +5847,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.6.5</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.7.1</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -5840,7 +5855,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.6.5)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.7.1)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -7679,6 +7694,825 @@
                         },
                         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } } }
                     });
+                }
+            }
+        };
+
+        // --- SUBMODULE: PLANIFICACIÓN Y PREVISIÓN POR CATEGORÍA (v0.7.1) ---
+        const planning = {
+            FREQ_LABELS: {
+                once: 'Puntual',
+                monthly: 'Mensual',
+                quarterly: 'Trimestral',
+                semiannual: 'Semestral',
+                annual: 'Anual'
+            },
+            monthDiff: (fromYM, toYM) => {
+                const [fy, fm] = String(fromYM || '').split('-').map(Number);
+                const [ty, tm] = String(toYM || '').split('-').map(Number);
+                if (!fy || !fm || !ty || !tm) return -1;
+                return (ty - fy) * 12 + (tm - fm);
+            },
+            addMonths: (ym, delta) => {
+                const [y, m] = String(ym || '').split('-').map(Number);
+                if (!y || !m) return getMonthString(new Date());
+                return getMonthString(new Date(y, m - 1 + delta, 1));
+            },
+            formatMonthShort: (ym) => {
+                const [y, m] = String(ym || '').split('-').map(Number);
+                if (!y || !m) return ym || '';
+                const names = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+                return `${names[m - 1] || m} ${String(y).slice(-2)}`;
+            },
+            getHistoricalByCategory: (monthsBack = 6) => {
+                const idx = engine.getIndex();
+                const allMonths = (idx.sortedMonths || []).filter(m =>
+                    (store.data?.transactions || []).some(t => t.type !== 'transfer' && t.date?.startsWith(m))
+                );
+                const months = allMonths.slice(-Math.max(1, monthsBack));
+                const expByCat = {};
+                const incByCat = {};
+                let uncatExp = 0;
+                let uncatInc = 0;
+                if (months.length === 0) {
+                    return { monthsUsed: 0, months: [], expByCat, incByCat, uncatExp: 0, uncatInc: 0 };
+                }
+                const mSet = new Set(months);
+                for (const t of (store.data?.transactions || [])) {
+                    if (t.type === 'transfer') continue;
+                    const m = t.date?.substring(0, 7);
+                    if (!mSet.has(m)) continue;
+                    const amt = Number(t.amount) || 0;
+                    if (amt > 0) {
+                        if (t.categoryId) incByCat[t.categoryId] = (incByCat[t.categoryId] || 0) + amt;
+                        else uncatInc += amt;
+                    } else if (amt < 0) {
+                        const mag = Math.abs(amt);
+                        if (t.categoryId) expByCat[t.categoryId] = (expByCat[t.categoryId] || 0) + mag;
+                        else uncatExp += mag;
+                    }
+                }
+                const n = months.length;
+                Object.keys(expByCat).forEach(k => { expByCat[k] = roundMoney(expByCat[k] / n); });
+                Object.keys(incByCat).forEach(k => { incByCat[k] = roundMoney(incByCat[k] / n); });
+                return {
+                    monthsUsed: n,
+                    months,
+                    expByCat,
+                    incByCat,
+                    uncatExp: roundMoney(uncatExp / n),
+                    uncatInc: roundMoney(uncatInc / n)
+                };
+            },
+            itemAppliesToMonth: (item, mStr) => {
+                if (!item || item.active === false) return false;
+                if (!item.startMonth) return false;
+                if (mStr < item.startMonth) return false;
+                if (item.endMonth && mStr > item.endMonth) return false;
+                const diff = planning.monthDiff(item.startMonth, mStr);
+                if (diff < 0) return false;
+                const freq = item.frequency || 'once';
+                if (freq === 'once') return diff === 0;
+                if (freq === 'monthly') return true;
+                if (freq === 'quarterly') return diff % 3 === 0;
+                if (freq === 'semiannual') return diff % 6 === 0;
+                if (freq === 'annual') return diff % 12 === 0;
+                return false;
+            },
+            // Reparte un importe entre categorías proporcionalmente al histórico (o a partes iguales si es 0)
+            distributeAcrossGroup: (amount, groupCats, histMap) => {
+                const res = {};
+                if (!groupCats || groupCats.length === 0) return res;
+                const totalAmt = roundMoney(Math.max(0, Number(amount) || 0));
+                if (totalAmt === 0) {
+                    groupCats.forEach(c => { res[c.id] = 0; });
+                    return res;
+                }
+                const weights = groupCats.map(c => Math.max(0, Number(histMap[c.id]) || 0));
+                const sumW = weights.reduce((s, w) => s + w, 0);
+                let allocated = 0;
+                let maxIdx = 0;
+                let maxW = -1;
+                groupCats.forEach((c, i) => {
+                    const w = sumW > 0 ? weights[i] : 1;
+                    if (w > maxW) { maxW = w; maxIdx = i; }
+                });
+                const denom = sumW > 0 ? sumW : groupCats.length;
+                groupCats.forEach((c, i) => {
+                    const w = sumW > 0 ? weights[i] : 1;
+                    const share = roundMoney(totalAmt * (w / denom));
+                    res[c.id] = share;
+                    allocated = roundMoney(allocated + share);
+                });
+                const residual = roundMoney(totalAmt - allocated);
+                if (residual !== 0) {
+                    const targetCat = groupCats[maxIdx];
+                    res[targetCat.id] = roundMoney((res[targetCat.id] || 0) + residual);
+                }
+                return res;
+            },
+            buildForecast: (horizon = 12, historyMonths = 6, startMonth = null) => {
+                const baseStart = startMonth || planning.addMonths(getMonthString(new Date()), 1);
+                const hist = planning.getHistoricalByCategory(historyMonths);
+                const groups = store.data?.categoryGroups || [];
+                const categories = store.data?.categories || [];
+                const catById = new Map(categories.map(c => [c.id, c]));
+                const catsByGroup = new Map();
+                groups.forEach(g => catsByGroup.set(g.id, []));
+                categories.forEach(c => {
+                    if (!catsByGroup.has(c.groupId)) catsByGroup.set(c.groupId, []);
+                    catsByGroup.get(c.groupId).push(c);
+                });
+
+                const items = (store.data?.plannedItems || []).filter(it => it && it.active !== false);
+                const { liquidity: startLiquidity } = advisor.getCurrentLiquidity();
+                const months = [];
+                for (let i = 0; i < horizon; i++) months.push(planning.addMonths(baseStart, i));
+
+                const monthData = {};
+                const totalsIncome = [];
+                const totalsExpense = [];
+                const totalsNet = [];
+                const balances = [];
+                const valleyMonths = [];
+                let runningBal = startLiquidity;
+
+                const makeCell = (h) => ({
+                    hist: roundMoney(h || 0),
+                    plannedDirect: 0,
+                    plannedAllocated: 0,
+                    plannedTotal: 0,
+                    remainingHist: roundMoney(h || 0),
+                    final: roundMoney(h || 0),
+                    items: []
+                });
+
+                for (const mStr of months) {
+                    const expCells = {};
+                    const incCells = {};
+                    const orphanExp = {}; // por groupId si el grupo no tiene categorías
+                    const orphanInc = {};
+
+                    for (const c of categories) {
+                        expCells[c.id] = makeCell(hist.expByCat[c.id] || 0);
+                        incCells[c.id] = makeCell(hist.incByCat[c.id] || 0);
+                    }
+
+                    const activeItems = items.filter(it => planning.itemAppliesToMonth(it, mStr));
+                    for (const it of activeItems) {
+                        const amt = roundMoney(Math.max(0, Number(it.amount) || 0));
+                        if (amt <= 0) continue;
+                        const isIncome = it.kind === 'income';
+                        const cells = isIncome ? incCells : expCells;
+                        const histMap = isIncome ? hist.incByCat : hist.expByCat;
+                        const orphans = isIncome ? orphanInc : orphanExp;
+
+                        if (it.categoryId && catById.has(it.categoryId)) {
+                            const cell = cells[it.categoryId];
+                            cell.plannedDirect = roundMoney(cell.plannedDirect + amt);
+                            cell.items.push({ id: it.id, name: it.name, amount: amt, mode: 'direct', kind: it.kind, frequency: it.frequency });
+                        } else if (it.groupId) {
+                            const gCats = catsByGroup.get(it.groupId) || [];
+                            if (gCats.length > 0) {
+                                const shares = planning.distributeAcrossGroup(amt, gCats, histMap);
+                                for (const c of gCats) {
+                                    const s = roundMoney(shares[c.id] || 0);
+                                    if (s <= 0) continue;
+                                    const cell = cells[c.id];
+                                    cell.plannedAllocated = roundMoney(cell.plannedAllocated + s);
+                                    cell.items.push({ id: it.id, name: it.name, amount: s, originalAmount: amt, mode: 'group', kind: it.kind, frequency: it.frequency });
+                                }
+                            } else {
+                                if (!orphans[it.groupId]) orphans[it.groupId] = makeCell(0);
+                                orphans[it.groupId].plannedDirect = roundMoney(orphans[it.groupId].plannedDirect + amt);
+                                orphans[it.groupId].items.push({ id: it.id, name: it.name, amount: amt, mode: 'direct', kind: it.kind, frequency: it.frequency });
+                            }
+                        }
+                    }
+
+                    // Aplicar regla de sustitución/descuento: final = previsto + max(0, histórico - previsto)
+                    let mExp = hist.uncatExp;
+                    let mInc = hist.uncatInc;
+                    const finalizeCell = (cell) => {
+                        cell.plannedTotal = roundMoney(cell.plannedDirect + cell.plannedAllocated);
+                        cell.remainingHist = roundMoney(Math.max(0, cell.hist - cell.plannedTotal));
+                        cell.final = roundMoney(cell.plannedTotal + cell.remainingHist);
+                        return cell.final;
+                    };
+
+                    for (const c of categories) {
+                        mExp = roundMoney(mExp + finalizeCell(expCells[c.id]));
+                        mInc = roundMoney(mInc + finalizeCell(incCells[c.id]));
+                    }
+                    Object.values(orphanExp).forEach(cell => { mExp = roundMoney(mExp + finalizeCell(cell)); });
+                    Object.values(orphanInc).forEach(cell => { mInc = roundMoney(mInc + finalizeCell(cell)); });
+
+                    const net = roundMoney(mInc - mExp);
+                    runningBal = roundMoney(runningBal + net);
+                    if (runningBal < 0) valleyMonths.push(mStr);
+
+                    totalsIncome.push(mInc);
+                    totalsExpense.push(mExp);
+                    totalsNet.push(net);
+                    balances.push(runningBal);
+
+                    monthData[mStr] = {
+                        expCells,
+                        incCells,
+                        orphanExp,
+                        orphanInc,
+                        totalIncome: mInc,
+                        totalExpense: mExp,
+                        net,
+                        balance: runningBal
+                    };
+                }
+
+                const sumIncome = roundMoney(totalsIncome.reduce((s, v) => s + v, 0));
+                const sumExpense = roundMoney(totalsExpense.reduce((s, v) => s + v, 0));
+                return {
+                    startMonth: baseStart,
+                    horizon,
+                    historyMonthsUsed: hist.monthsUsed,
+                    hist,
+                    groups,
+                    categories,
+                    catsByGroup,
+                    months,
+                    monthData,
+                    totalsIncome,
+                    totalsExpense,
+                    totalsNet,
+                    balances,
+                    valleyMonths,
+                    startLiquidity,
+                    sumIncome,
+                    sumExpense,
+                    sumNet: roundMoney(sumIncome - sumExpense),
+                    avgIncome: roundMoney(sumIncome / Math.max(1, horizon)),
+                    avgExpense: roundMoney(sumExpense / Math.max(1, horizon)),
+                    endBalance: balances.length ? balances[balances.length - 1] : startLiquidity
+                };
+            }
+        };
+
+        const planningApp = {
+            _horizon: 12,
+            _historyMonths: 6,
+            _startMonth: null,
+            _flowFilter: 'expense', // 'expense' | 'income' | 'all'
+            _chart: null,
+            _lastForecast: null,
+            _editingId: null,
+            destroyChart: () => {
+                if (planningApp._chart) {
+                    try { planningApp._chart.destroy(); } catch {}
+                    planningApp._chart = null;
+                }
+            },
+            _getCollapsedGroups: () => {
+                try { return JSON.parse(localStorage.getItem('zb_plan_collapsed_groups') || '[]'); } catch { return []; }
+            },
+            _setCollapsedGroups: (arr) => {
+                try { localStorage.setItem('zb_plan_collapsed_groups', JSON.stringify(arr)); } catch {}
+            },
+            toggleGroup: (groupId) => {
+                const set = new Set(planningApp._getCollapsedGroups());
+                if (set.has(groupId)) set.delete(groupId);
+                else set.add(groupId);
+                planningApp._setCollapsedGroups(Array.from(set));
+                planningApp.render();
+            },
+            toggleAllGroups: (collapse) => {
+                if (collapse) planningApp._setCollapsedGroups((store.data?.categoryGroups || []).map(g => g.id));
+                else planningApp._setCollapsedGroups([]);
+                planningApp.render();
+            },
+            setHorizon: (val) => {
+                planningApp._horizon = parseInt(val, 10) || 12;
+                planningApp.render();
+            },
+            setHistoryMonths: (val) => {
+                planningApp._historyMonths = parseInt(val, 10) || 6;
+                planningApp.render();
+            },
+            setStartMonth: (val) => {
+                if (/^\d{4}-\d{2}$/.test(val || '')) {
+                    planningApp._startMonth = val;
+                    planningApp.render();
+                }
+            },
+            setFlowFilter: (val) => {
+                planningApp._flowFilter = val || 'expense';
+                planningApp.render();
+            },
+            _syncCatOptionsByGroup: (groupId, selectedCatId = '') => {
+                const catSel = document.getElementById('plan-cat');
+                if (!catSel) return;
+                const cats = (store.data?.categories || []).filter(c => c.groupId === groupId);
+                const opts = [`<option value="">— Todo el grupo (repartir proporcionalmente) —</option>`]
+                    .concat(cats.map(c => `<option value="${escapeHtml(c.id)}" ${c.id === selectedCatId ? 'selected' : ''}>${escapeHtml(c.name)}</option>`));
+                catSel.innerHTML = opts.join('');
+            },
+            openModal: (id = null) => {
+                if (!store.data?.settings?.isAdmin) return;
+                planningApp._editingId = id;
+                const groups = store.data?.categoryGroups || [];
+                if (groups.length === 0) {
+                    return ui.showToast('Crea primero al menos un grupo de categorías', 'error');
+                }
+                const existing = id ? (store.data?.plannedItems || []).find(it => it.id === id) : null;
+                const defaultStart = planningApp._startMonth || planning.addMonths(getMonthString(new Date()), 1);
+                const initGroupId = existing?.groupId || (existing?.categoryId ? (store.data.categories.find(c => c.id === existing.categoryId)?.groupId || groups[0].id) : groups[0].id);
+                const freq = existing?.frequency || 'monthly';
+                const kind = existing?.kind || 'expense';
+
+                const groupOpts = groups.map(g => `<option value="${escapeHtml(g.id)}" ${g.id === initGroupId ? 'selected' : ''}>${escapeHtml(g.name)}</option>`).join('');
+                const freqOpts = Object.entries(planning.FREQ_LABELS).map(([k, lbl]) => `<option value="${k}" ${k === freq ? 'selected' : ''}>${escapeHtml(lbl)}</option>`).join('');
+
+                const body = `
+                    <div class="space-y-3 text-sm">
+                        <p class="text-[11px] text-gray-500 bg-sky-50 border border-sky-200 rounded-lg p-2.5">
+                            <i class="fa-solid fa-circle-info text-sky-600 mr-1"></i>Este movimiento es <strong>independiente de las transacciones reales</strong>. En la planificación, se descuenta de la media histórica de su categoría (o se reparte proporcionalmente entre las categorías del grupo) para no duplicar.
+                        </p>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Concepto</label>
+                            <input id="plan-name" type="text" value="${escapeHtml(existing?.name || '')}" placeholder="Ej. Seguro coche anual, Paga extra..." class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Tipo</label>
+                                <select id="plan-kind" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                                    <option value="expense" ${kind === 'expense' ? 'selected' : ''}>Gasto previsto</option>
+                                    <option value="income" ${kind === 'income' ? 'selected' : ''}>Ingreso previsto</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Importe (€)</label>
+                                <input id="plan-amount" type="number" min="0.01" step="0.01" value="${existing ? escapeHtml(String(existing.amount)) : ''}" placeholder="0.00" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Grupo (obligatorio)</label>
+                                <select id="plan-group" onchange="planningApp._syncCatOptionsByGroup(this.value)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">${groupOpts}</select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Categoría (opcional)</label>
+                                <select id="plan-cat" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"></select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Frecuencia</label>
+                                <select id="plan-freq" onchange="const em=document.getElementById('plan-end-wrap'); if(em) em.style.display=this.value==='once'?'none':'block';" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">${freqOpts}</select>
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Mes de inicio</label>
+                                <input id="plan-start" type="month" value="${escapeHtml(existing?.startMonth || defaultStart)}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            </div>
+                            <div id="plan-end-wrap" style="display:${freq === 'once' ? 'none' : 'block'}">
+                                <label class="block text-xs font-semibold text-gray-700 mb-1">Mes fin (opcional)</label>
+                                <input id="plan-end" type="month" value="${escapeHtml(existing?.endMonth || '')}" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Notas (opcional)</label>
+                            <input id="plan-notes" type="text" value="${escapeHtml(existing?.notes || '')}" placeholder="Referencia o detalle..." class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm">
+                        </div>
+                    </div>`;
+                const footer = `
+                    <button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 rounded-lg text-sm font-medium">Cancelar</button>
+                    <button onclick="planningApp.saveItem()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">${existing ? 'Guardar cambios' : 'Añadir previsto'}</button>`;
+                ui.showModal(existing ? 'Editar movimiento previsto' : 'Nuevo movimiento previsto', body, footer, 'max-w-xl');
+                planningApp._syncCatOptionsByGroup(initGroupId, existing?.categoryId || '');
+            },
+            saveItem: () => {
+                if (!store.data?.settings?.isAdmin) return;
+                const name = (document.getElementById('plan-name')?.value || '').trim();
+                const kind = document.getElementById('plan-kind')?.value === 'income' ? 'income' : 'expense';
+                const amount = roundMoney(parseFloat(document.getElementById('plan-amount')?.value));
+                const groupId = document.getElementById('plan-group')?.value || '';
+                const categoryId = document.getElementById('plan-cat')?.value || null;
+                const frequency = document.getElementById('plan-freq')?.value || 'monthly';
+                const startMonth = document.getElementById('plan-start')?.value || '';
+                const endMonth = frequency === 'once' ? '' : (document.getElementById('plan-end')?.value || '');
+                const notes = (document.getElementById('plan-notes')?.value || '').trim();
+
+                if (!name) return ui.showToast('Indica un concepto', 'error');
+                if (isNaN(amount) || amount <= 0) return ui.showToast('El importe debe ser mayor que 0', 'error');
+                if (!groupId) return ui.showToast('Selecciona un grupo', 'error');
+                if (!/^\d{4}-\d{2}$/.test(startMonth)) return ui.showToast('Indica un mes de inicio válido', 'error');
+                if (endMonth && endMonth < startMonth) return ui.showToast('El mes fin no puede ser anterior al de inicio', 'error');
+
+                if (!Array.isArray(store.data.plannedItems)) store.data.plannedItems = [];
+                if (planningApp._editingId) {
+                    const idx = store.data.plannedItems.findIndex(it => it.id === planningApp._editingId);
+                    if (idx >= 0) {
+                        store.data.plannedItems[idx] = {
+                            ...store.data.plannedItems[idx],
+                            name, kind, amount, groupId, categoryId: categoryId || null, frequency, startMonth, endMonth, notes
+                        };
+                    }
+                    ui.showToast('Movimiento previsto actualizado', 'success');
+                } else {
+                    store.data.plannedItems.push({
+                        id: generateId(),
+                        name,
+                        kind,
+                        amount,
+                        groupId,
+                        categoryId: categoryId || null,
+                        frequency,
+                        startMonth,
+                        endMonth,
+                        notes,
+                        active: true
+                    });
+                    ui.showToast('Movimiento previsto añadido', 'success');
+                }
+                planningApp._editingId = null;
+                store.save();
+                ui.closeModal();
+                planningApp.render();
+            },
+            toggleItem: (id) => {
+                if (!store.data?.settings?.isAdmin) return;
+                const it = (store.data?.plannedItems || []).find(x => x.id === id);
+                if (!it) return;
+                it.active = it.active === false;
+                store.save();
+                planningApp.render();
+            },
+            deleteItem: (id) => {
+                if (!store.data?.settings?.isAdmin) return;
+                store.data.plannedItems = (store.data?.plannedItems || []).filter(x => x.id !== id);
+                store.save();
+                planningApp.render();
+                ui.showToast('Movimiento previsto eliminado', 'info');
+            },
+            openCellDetail: (catId, mStr, flow) => {
+                const fc = planningApp._lastForecast;
+                if (!fc || !fc.monthData[mStr]) return;
+                const md = fc.monthData[mStr];
+                const isInc = flow === 'income';
+                const cell = isInc ? md.incCells[catId] : md.expCells[catId];
+                if (!cell) return;
+                const label = engine.formatCategoryLabel(catId);
+                const itemsHtml = cell.items.length === 0
+                    ? `<div class="text-xs text-gray-400 italic py-2">Sin movimientos previstos en este mes; se mantiene la media histórica.</div>`
+                    : cell.items.map(it => `
+                        <div class="flex justify-between items-center py-1.5 border-b border-gray-100 last:border-0 text-xs gap-2">
+                            <div>
+                                <div class="font-semibold text-gray-800">${escapeHtml(it.name)}</div>
+                                <div class="text-[10px] text-gray-500">
+                                    ${planning.FREQ_LABELS[it.frequency] || 'Puntual'} ·
+                                    ${it.mode === 'group' ? `<span class="text-amber-700">Repartido del grupo (total ${formatCurrency(it.originalAmount || it.amount)})</span>` : `<span class="text-indigo-700">Directo en categoría</span>`}
+                                </div>
+                            </div>
+                            <span class="font-bold ${isInc ? 'text-emerald-600' : 'text-red-600'} shrink-0">${formatCurrency(it.amount)}</span>
+                        </div>`).join('');
+
+                const body = `
+                    <div class="space-y-3 text-sm">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                            <div class="bg-gray-50 border rounded-lg p-2.5">
+                                <div class="text-[10px] uppercase text-gray-500 font-semibold">Histórico base</div>
+                                <div class="text-sm font-bold text-gray-800 mt-0.5">${formatCurrency(cell.hist)}</div>
+                            </div>
+                            <div class="bg-indigo-50 border border-indigo-200 rounded-lg p-2.5">
+                                <div class="text-[10px] uppercase text-indigo-700 font-semibold">Previsto</div>
+                                <div class="text-sm font-bold text-indigo-700 mt-0.5">${formatCurrency(cell.plannedTotal)}</div>
+                            </div>
+                            <div class="bg-amber-50 border border-amber-200 rounded-lg p-2.5">
+                                <div class="text-[10px] uppercase text-amber-700 font-semibold">Hist. restante</div>
+                                <div class="text-sm font-bold text-amber-700 mt-0.5">${formatCurrency(cell.remainingHist)}</div>
+                            </div>
+                            <div class="bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">
+                                <div class="text-[10px] uppercase text-emerald-700 font-semibold">Total mes</div>
+                                <div class="text-sm font-bold text-emerald-700 mt-0.5">${formatCurrency(cell.final)}</div>
+                            </div>
+                        </div>
+                        <div class="text-[11px] text-gray-500 bg-gray-50 border rounded-lg px-3 py-2">
+                            Fórmula aplicada: <strong>Previsto (${formatCurrency(cell.plannedTotal)}) + max(0, Histórico (${formatCurrency(cell.hist)}) − Previsto (${formatCurrency(cell.plannedTotal)})) = ${formatCurrency(cell.final)}</strong>
+                        </div>
+                        <div>
+                            <div class="text-xs font-bold text-gray-700 mb-1.5">Movimientos previstos aplicados</div>
+                            <div class="bg-white border rounded-lg px-3 py-1">${itemsHtml}</div>
+                        </div>
+                    </div>`;
+                ui.showModal(`${isInc ? 'Ingreso' : 'Gasto'} · ${label} (${planning.formatMonthShort(mStr)})`, body, `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-xl');
+            },
+            render: () => {
+                planningApp.destroyChart();
+                const isAdmin = !!store.data?.settings?.isAdmin;
+                const defaultStart = planning.addMonths(getMonthString(new Date()), 1);
+                if (!planningApp._startMonth) planningApp._startMonth = defaultStart;
+                const fc = planning.buildForecast(planningApp._horizon, planningApp._historyMonths, planningApp._startMonth);
+                planningApp._lastForecast = fc;
+
+                const flow = planningApp._flowFilter; // 'expense' | 'income' | 'all'
+                const collapsed = new Set(planningApp._getCollapsedGroups());
+                const chartFallback = typeof Chart === 'undefined';
+                const monthHeaders = fc.months.map(m => `<th class="px-2.5 py-2 text-right text-[11px] font-semibold text-gray-600 whitespace-nowrap">${planning.formatMonthShort(m)}</th>`).join('');
+
+                const buildSectionRows = (sectionFlow) => {
+                    const isInc = sectionFlow === 'income';
+                    const badgeCls = isInc ? 'text-emerald-700 bg-emerald-50 border-emerald-200' : 'text-red-700 bg-red-50 border-red-200';
+                    const rows = [];
+
+                    for (const g of fc.groups) {
+                        const gCats = fc.catsByGroup.get(g.id) || [];
+                        // Comprobar si el grupo tiene algún importe histórico o previsto en esta dirección
+                        const grpTotals = fc.months.map(mStr => {
+                            const md = fc.monthData[mStr];
+                            const cells = isInc ? md.incCells : md.expCells;
+                            const orphan = isInc ? md.orphanInc[g.id] : md.orphanExp[g.id];
+                            let sum = orphan ? orphan.final : 0;
+                            let plannedSum = orphan ? orphan.plannedTotal : 0;
+                            for (const c of gCats) {
+                                const cell = cells[c.id];
+                                if (!cell) continue;
+                                sum = roundMoney(sum + cell.final);
+                                plannedSum = roundMoney(plannedSum + cell.plannedTotal);
+                            }
+                            return { sum, plannedSum };
+                        });
+                        const hasAny = grpTotals.some(x => x.sum > 0 || x.plannedSum > 0);
+                        if (!hasAny) continue;
+
+                        const isCol = collapsed.has(g.id);
+                        const gCols = grpTotals.map(t => `
+                            <td class="px-2.5 py-2 text-right text-xs font-semibold whitespace-nowrap ${t.sum > 0 ? 'text-gray-900' : 'text-gray-300'}">
+                                ${t.plannedSum > 0 ? `<span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-500 mr-1 align-middle" title="Incluye previstos (${formatCurrency(t.plannedSum)})"></span>` : ''}${t.sum > 0 ? formatCurrency(t.sum) : '—'}
+                            </td>`).join('');
+
+                        rows.push(`
+                            <tr class="bg-gray-50/90 hover:bg-gray-100 cursor-pointer border-t border-gray-200" onclick="planningApp.toggleGroup('${escapeHtml(g.id)}')">
+                                <td class="sticky left-0 z-10 bg-gray-50 hover:bg-gray-100 px-3 py-2 text-xs font-bold text-gray-800 whitespace-nowrap border-r border-gray-200">
+                                    <i class="fa-solid fa-chevron-${isCol ? 'right' : 'down'} text-[10px] text-gray-400 mr-1.5 w-3 inline-block"></i>${escapeHtml(g.name)}
+                                    ${flow === 'all' ? `<span class="ml-1.5 text-[9px] px-1.5 py-0.5 rounded border ${badgeCls}">${isInc ? 'Ing.' : 'Gas.'}</span>` : ''}
+                                </td>
+                                ${gCols}
+                            </tr>`);
+
+                        if (!isCol) {
+                            for (const c of gCats) {
+                                const cVals = fc.months.map(mStr => {
+                                    const md = fc.monthData[mStr];
+                                    return isInc ? md.incCells[c.id] : md.expCells[c.id];
+                                });
+                                const catHasAny = cVals.some(cell => cell && (cell.final > 0 || cell.plannedTotal > 0));
+                                if (!catHasAny) continue;
+                                const cCols = cVals.map((cell, idx) => {
+                                    const mStr = fc.months[idx];
+                                    const hasDirect = cell.plannedDirect > 0;
+                                    const hasAlloc = cell.plannedAllocated > 0;
+                                    const dot = hasDirect
+                                        ? `<span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-500 mr-1 align-middle" title="Previsto directo: ${formatCurrency(cell.plannedDirect)}"></span>`
+                                        : (hasAlloc ? `<span class="inline-block w-1.5 h-1.5 rounded-full bg-amber-500 mr-1 align-middle" title="Repartido de grupo: ${formatCurrency(cell.plannedAllocated)}"></span>` : '');
+                                    const bg = (hasDirect || hasAlloc) ? (hasDirect ? 'bg-indigo-50/40' : 'bg-amber-50/40') : '';
+                                    return `<td class="px-2.5 py-1.5 text-right text-xs whitespace-nowrap cursor-pointer hover:bg-emerald-50 transition-colors ${bg} ${cell.final > 0 ? 'text-gray-700' : 'text-gray-300'}" onclick="planningApp.openCellDetail('${escapeHtml(c.id)}', '${mStr}', '${sectionFlow}')" title="Ver desglose del mes">${dot}${cell.final > 0 ? formatCurrency(cell.final) : '—'}</td>`;
+                                }).join('');
+                                rows.push(`
+                                    <tr class="border-t border-gray-100 hover:bg-gray-50/50">
+                                        <td class="sticky left-0 z-10 bg-white px-3 pl-7 py-1.5 text-xs text-gray-600 whitespace-nowrap border-r border-gray-200">${escapeHtml(c.name)}</td>
+                                        ${cCols}
+                                    </tr>`);
+                            }
+                        }
+                    }
+
+                    const uncatVal = isInc ? fc.hist.uncatInc : fc.hist.uncatExp;
+                    if (uncatVal > 0) {
+                        const uCols = fc.months.map(() => `<td class="px-2.5 py-1.5 text-right text-xs text-gray-500 whitespace-nowrap">${formatCurrency(uncatVal)}</td>`).join('');
+                        rows.push(`
+                            <tr class="border-t border-gray-200 bg-gray-50/40 italic">
+                                <td class="sticky left-0 z-10 bg-gray-50 px-3 py-1.5 text-xs text-gray-500 whitespace-nowrap border-r border-gray-200">${isInc ? 'Ingresos sin categoría (media hist.)' : 'Gastos sin categoría (media hist.)'}</td>
+                                ${uCols}
+                            </tr>`);
+                    }
+
+                    return rows.join('');
+                };
+
+                const plannedList = store.data?.plannedItems || [];
+                const grpMap = new Map((store.data?.categoryGroups || []).map(g => [g.id, g.name]));
+                const plannedRows = plannedList.length === 0
+                    ? `<div class="text-xs text-gray-400 italic py-4 text-center">No hay movimientos previstos. Mientras tanto, el calendario usa únicamente la media histórica de los últimos ${fc.historyMonthsUsed || planningApp._historyMonths} meses.</div>`
+                    : plannedList.map(it => {
+                        const targetLbl = it.categoryId
+                            ? engine.formatCategoryLabel(it.categoryId)
+                            : `${grpMap.get(it.groupId) || 'Grupo'} <span class="text-amber-700 font-medium">(todo el grupo)</span>`;
+                        const freqLbl = planning.FREQ_LABELS[it.frequency] || 'Puntual';
+                        const rangeLbl = it.frequency === 'once'
+                            ? planning.formatMonthShort(it.startMonth)
+                            : `${planning.formatMonthShort(it.startMonth)}${it.endMonth ? ' → ' + planning.formatMonthShort(it.endMonth) : ' → ∞'}`;
+                        const isInc = it.kind === 'income';
+                        return `
+                            <div class="flex flex-wrap justify-between items-center gap-2 py-2.5 border-b border-gray-100 last:border-0 text-xs ${it.active === false ? 'opacity-45' : ''}">
+                                <div class="flex items-start gap-2.5 min-w-0">
+                                    ${isAdmin ? `<input type="checkbox" ${it.active !== false ? 'checked' : ''} onchange="planningApp.toggleItem('${escapeHtml(it.id)}')" class="mt-0.5 text-emerald-600 rounded">` : `<i class="fa-solid ${it.active !== false ? 'fa-circle-check text-emerald-500' : 'fa-circle-pause text-gray-300'} mt-0.5"></i>`}
+                                    <div class="min-w-0">
+                                        <div class="flex flex-wrap items-center gap-1.5">
+                                            <span class="font-semibold text-gray-800">${escapeHtml(it.name)}</span>
+                                            <span class="px-1.5 py-0.5 rounded text-[10px] font-medium ${isInc ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-red-50 text-red-700 border border-red-200'}">${isInc ? 'Ingreso' : 'Gasto'}</span>
+                                            <span class="bg-gray-100 text-gray-600 px-1.5 py-0.5 rounded text-[10px]">${freqLbl} · ${rangeLbl}</span>
+                                        </div>
+                                        <div class="text-[11px] text-gray-500 mt-0.5">${targetLbl}${it.notes ? ` · <em>${escapeHtml(it.notes)}</em>` : ''}</div>
+                                    </div>
+                                </div>
+                                <div class="flex items-center gap-3 shrink-0">
+                                    <span class="font-bold text-sm ${isInc ? 'text-emerald-600' : 'text-red-500'}">${isInc ? '+' : '-'}${formatCurrency(it.amount)}</span>
+                                    ${isAdmin ? `
+                                        <button onclick="planningApp.openModal('${escapeHtml(it.id)}')" class="text-gray-400 hover:text-indigo-600" title="Editar"><i class="fa-solid fa-pen"></i></button>
+                                        <button onclick="planningApp.deleteItem('${escapeHtml(it.id)}')" class="text-gray-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button>
+                                    ` : ''}
+                                </div>
+                            </div>`;
+                    }).join('');
+
+                const matrixBody = (flow === 'income' ? buildSectionRows('income') : (flow === 'expense' ? buildSectionRows('expense') : buildSectionRows('income') + buildSectionRows('expense')))
+                    || `<tr><td colspan="${fc.months.length + 1}" class="px-4 py-6 text-center text-xs text-gray-400 italic">Sin datos históricos ni movimientos previstos para mostrar.</td></tr>`;
+
+                document.getElementById('main-content').innerHTML = `
+                    <div class="max-w-7xl mx-auto space-y-6 pb-20">
+                        <!-- Cabecera -->
+                        <div class="flex flex-wrap justify-between items-start gap-3">
+                            <div>
+                                <h2 class="text-xl font-bold text-gray-900 flex items-center gap-2">
+                                    Planificación y Previsión
+                                    ${!isAdmin ? `<span class="text-[10px] font-semibold text-gray-600 bg-gray-100 border px-2 py-0.5 rounded-full">Solo lectura</span>` : ''}
+                                </h2>
+                                <p class="text-xs text-gray-500 mt-0.5">Calendario futuro independiente de las transacciones reales. Base histórica: <strong>${fc.historyMonthsUsed} mes(es)</strong> · Previstos activos: <strong>${plannedList.filter(x => x.active !== false).length}</strong>.</p>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2">
+                                <div class="flex items-center gap-1.5 bg-white border rounded-lg px-2.5 py-1.5 text-xs">
+                                    <span class="text-gray-500">Inicio:</span>
+                                    <input type="month" value="${escapeHtml(fc.startMonth)}" onchange="planningApp.setStartMonth(this.value)" class="text-xs font-semibold text-gray-800 outline-none bg-transparent">
+                                </div>
+                                <select onchange="planningApp.setHorizon(this.value)" class="bg-white border rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-700" title="Horizonte futuro">
+                                    <option value="6" ${planningApp._horizon === 6 ? 'selected' : ''}>6 meses</option>
+                                    <option value="12" ${planningApp._horizon === 12 ? 'selected' : ''}>12 meses</option>
+                                    <option value="24" ${planningApp._horizon === 24 ? 'selected' : ''}>24 meses</option>
+                                </select>
+                                <select onchange="planningApp.setHistoryMonths(this.value)" class="bg-white border rounded-lg px-2.5 py-1.5 text-xs font-medium text-gray-700" title="Meses de histórico para la media">
+                                    <option value="3" ${planningApp._historyMonths === 3 ? 'selected' : ''}>Media 3m</option>
+                                    <option value="6" ${planningApp._historyMonths === 6 ? 'selected' : ''}>Media 6m</option>
+                                    <option value="12" ${planningApp._historyMonths === 12 ? 'selected' : ''}>Media 12m</option>
+                                </select>
+                                ${isAdmin ? `<button onclick="planningApp.openModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"><i class="fa-solid fa-plus"></i> Nuevo previsto</button>` : ''}
+                            </div>
+                        </div>
+
+                        <!-- KPIs -->
+                        <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Ingresos previstos (${fc.horizon}m)</div>
+                                <div class="text-2xl font-bold text-emerald-600 mt-1">${formatCurrency(fc.sumIncome)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Media: ${formatCurrency(fc.avgIncome)}/mes</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Gastos previstos (${fc.horizon}m)</div>
+                                <div class="text-2xl font-bold text-red-500 mt-1">${formatCurrency(fc.sumExpense)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Media: ${formatCurrency(fc.avgExpense)}/mes</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Balance neto (${fc.horizon}m)</div>
+                                <div class="text-2xl font-bold ${fc.sumNet >= 0 ? 'text-gray-900' : 'text-red-600'} mt-1">${fc.sumNet >= 0 ? '+' : ''}${formatCurrency(fc.sumNet)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">Saldo actual: ${formatCurrency(fc.startLiquidity)}</div>
+                            </div>
+                            <div class="bg-white rounded-xl shadow-sm border p-4">
+                                <div class="text-[11px] uppercase text-gray-500 font-semibold">Saldo final proyectado</div>
+                                <div class="text-2xl font-bold ${fc.endBalance >= 0 ? 'text-indigo-600' : 'text-red-600'} mt-1">${formatCurrency(fc.endBalance)}</div>
+                                <div class="text-[11px] text-gray-400 mt-0.5">${planning.formatMonthShort(fc.months[fc.months.length - 1])}</div>
+                            </div>
+                        </div>
+
+                        ${fc.valleyMonths.length > 0 ? `<div class="bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs"><i class="fa-solid fa-triangle-exclamation mr-1"></i><strong>Alerta de tesorería:</strong> el saldo proyectado cae en negativo en ${fc.valleyMonths.slice(0, 4).map(m => planning.formatMonthShort(m)).join(', ')}.</div>` : ''}
+
+                        <!-- Gráfico -->
+                        <div class="bg-white rounded-xl shadow-sm border p-5">
+                            <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                                <h3 class="text-sm font-bold text-gray-800">Evolución Prevista: Ingresos, Gastos y Saldo</h3>
+                                <span class="text-[10px] text-gray-500">Punto inicial: liquidez real actual (${formatCurrency(fc.startLiquidity)})</span>
+                            </div>
+                            ${chartFallback ? `<div class="text-xs text-amber-700 py-8 text-center">Chart.js no disponible offline.</div>` : `<div class="h-64 relative"><canvas id="chart-planning"></canvas></div>`}
+                        </div>
+
+                        <!-- Calendario Matriz -->
+                        <div class="bg-white rounded-xl shadow-sm border overflow-hidden">
+                            <div class="px-5 py-3.5 border-b border-gray-200 flex flex-wrap justify-between items-center gap-2 bg-gray-50/70">
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-table-cells text-emerald-600 mr-1.5"></i>Calendario por Grupo y Categoría</h3>
+                                    <div class="inline-flex rounded-lg border bg-white p-0.5 text-[11px]">
+                                        <button onclick="planningApp.setFlowFilter('expense')" class="px-2.5 py-1 rounded-md font-medium ${flow === 'expense' ? 'bg-red-50 text-red-700' : 'text-gray-500 hover:text-gray-800'}">Gastos</button>
+                                        <button onclick="planningApp.setFlowFilter('income')" class="px-2.5 py-1 rounded-md font-medium ${flow === 'income' ? 'bg-emerald-50 text-emerald-700' : 'text-gray-500 hover:text-gray-800'}">Ingresos</button>
+                                        <button onclick="planningApp.setFlowFilter('all')" class="px-2.5 py-1 rounded-md font-medium ${flow === 'all' ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:text-gray-800'}">Todo</button>
+                                    </div>
+                                </div>
+                                <div class="flex flex-wrap items-center gap-3 text-[11px] text-gray-500">
+                                    <span class="hidden sm:inline"><span class="inline-block w-2 h-2 rounded-full bg-indigo-500 mr-1"></span>Directo</span>
+                                    <span class="hidden sm:inline"><span class="inline-block w-2 h-2 rounded-full bg-amber-500 mr-1"></span>Repartido grupo</span>
+                                    <button onclick="planningApp.toggleAllGroups(false)" class="text-emerald-700 hover:underline font-medium">Expandir todo</button>
+                                    <button onclick="planningApp.toggleAllGroups(true)" class="text-gray-500 hover:underline">Compactar todo</button>
+                                </div>
+                            </div>
+                            <div class="overflow-x-auto">
+                                <table class="min-w-full border-collapse">
+                                    <thead>
+                                        <tr class="bg-gray-50 border-b border-gray-200">
+                                            <th class="sticky left-0 z-10 bg-gray-50 px-3 py-2 text-left text-[11px] font-semibold text-gray-600 whitespace-nowrap border-r border-gray-200 min-w-[200px]">Grupo / Categoría</th>
+                                            ${monthHeaders}
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        <!-- Totales resumen -->
+                                        <tr class="bg-emerald-50/50 border-b border-gray-200">
+                                            <td class="sticky left-0 z-10 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800 whitespace-nowrap border-r border-gray-200">Total Ingresos</td>
+                                            ${fc.totalsIncome.map(v => `<td class="px-2.5 py-2 text-right text-xs font-bold text-emerald-700 whitespace-nowrap">${formatCurrency(v)}</td>`).join('')}
+                                        </tr>
+                                        <tr class="bg-red-50/50 border-b border-gray-200">
+                                            <td class="sticky left-0 z-10 bg-red-50 px-3 py-2 text-xs font-bold text-red-800 whitespace-nowrap border-r border-gray-200">Total Gastos</td>
+                                            ${fc.totalsExpense.map(v => `<td class="px-2.5 py-2 text-right text-xs font-bold text-red-600 whitespace-nowrap">${formatCurrency(v)}</td>`).join('')}
+                                        </tr>
+                                        <tr class="bg-indigo-50/50 border-b-2 border-gray-300">
+                                            <td class="sticky left-0 z-10 bg-indigo-50 px-3 py-2 text-xs font-bold text-indigo-900 whitespace-nowrap border-r border-gray-200">Neto / Saldo proyectado</td>
+                                            ${fc.totalsNet.map((n, i) => `<td class="px-2.5 py-1.5 text-right text-[11px] whitespace-nowrap"><div class="font-bold ${n >= 0 ? 'text-emerald-700' : 'text-red-600'}">${n >= 0 ? '+' : ''}${formatCurrency(n)}</div><div class="text-[10px] ${fc.balances[i] >= 0 ? 'text-gray-500' : 'text-red-600 font-semibold'}">${formatCurrency(fc.balances[i])}</div></td>`).join('')}
+                                        </tr>
+                                        ${matrixBody}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="px-4 py-2 bg-gray-50 border-t border-gray-100 text-[11px] text-gray-500">
+                                <i class="fa-regular fa-hand-pointer mr-1"></i>Pulsa cualquier celda de categoría para ver el desglose: <em>Histórico base</em>, <em>Previsto (directo o repartido)</em>, <em>Histórico restante</em> y <em>Total</em>.
+                            </div>
+                        </div>
+
+                        <!-- Movimientos previstos -->
+                        <div class="bg-white rounded-xl shadow-sm border p-5">
+                            <div class="flex flex-wrap justify-between items-center gap-2 mb-3">
+                                <div>
+                                    <h3 class="text-sm font-bold text-gray-800"><i class="fa-solid fa-list-check text-indigo-500 mr-1.5"></i>Movimientos previstos</h3>
+                                    <p class="text-[11px] text-gray-500">Lista independiente de las transacciones reales y del Asesor. ${isAdmin ? 'Solo el Admin puede crear, editar o borrar.' : 'Vista de consulta familiar (solo lectura).'}</p>
+                                </div>
+                                ${isAdmin ? `<button onclick="planningApp.openModal()" class="text-xs bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-1.5 rounded-lg font-semibold"><i class="fa-solid fa-plus mr-1"></i>Añadir</button>` : ''}
+                            </div>
+                            ${plannedRows}
+                        </div>
+                    </div>`;
+
+                // Render gráfico
+                if (!chartFallback) {
+                    const ctx = document.getElementById('chart-planning');
+                    if (ctx) {
+                        const labels = fc.months.map(m => planning.formatMonthShort(m));
+                        planningApp._chart = new Chart(ctx, {
+                            data: {
+                                labels,
+                                datasets: [
+                                    {
+                                        type: 'bar',
+                                        label: 'Ingresos',
+                                        data: fc.totalsIncome,
+                                        backgroundColor: 'rgba(16, 185, 129, 0.7)',
+                                        borderRadius: 4,
+                                        order: 2
+                                    },
+                                    {
+                                        type: 'bar',
+                                        label: 'Gastos',
+                                        data: fc.totalsExpense,
+                                        backgroundColor: 'rgba(239, 68, 68, 0.65)',
+                                        borderRadius: 4,
+                                        order: 2
+                                    },
+                                    {
+                                        type: 'line',
+                                        label: 'Saldo proyectado',
+                                        data: fc.balances,
+                                        borderColor: '#4f46e5',
+                                        backgroundColor: 'rgba(79, 70, 229, 0.1)',
+                                        borderWidth: 2.5,
+                                        tension: 0.25,
+                                        yAxisID: 'y1',
+                                        pointRadius: 3,
+                                        order: 1
+                                    }
+                                ]
+                            },
+                            options: {
+                                responsive: true,
+                                maintainAspectRatio: false,
+                                interaction: { mode: 'index', intersect: false },
+                                plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } },
+                                scales: {
+                                    y: { beginAtZero: true, title: { display: true, text: 'Flujo mensual (€)', font: { size: 10 } } },
+                                    y1: { position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Saldo (€)', font: { size: 10 } } }
+                                }
+                            }
+                        });
+                    }
                 }
             }
         };
