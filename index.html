@@ -6324,7 +6324,7 @@
                                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                                     <div>
                                         <label class="block text-[11px] font-medium text-gray-600 mb-1">% anual fijo (TIN/APY)</label>
-                                        <input type="number" step="0.01" min="0" id="acc-int-rate" value="${intCfg.ratePct !== '' && intCfg.ratePct !== undefined ? intCfg.ratePct : ''}" placeholder="3.50" oninput="settingsApp.updateAccountInterestPreview(${curBal})" class="w-full border border-gray-300 rounded-lg p-1.5 text-sm bg-white text-right">
+                                        <input type="number" step="0.0001" min="0" id="acc-int-rate" value="${intCfg.ratePct !== '' && intCfg.ratePct !== undefined ? intCfg.ratePct : ''}" placeholder="3.50" oninput="settingsApp.updateAccountInterestPreview(${curBal})" class="w-full border border-gray-300 rounded-lg p-1.5 text-sm bg-white text-right">
                                     </div>
                                     <div>
                                         <label class="block text-[11px] font-medium text-gray-600 mb-1">Frecuencia de abono</label>
