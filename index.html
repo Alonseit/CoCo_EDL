@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.2</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.3</span>
                 </h1>
             </div>
             
@@ -83,6 +83,10 @@
             </div>
 
             <div class="flex items-center gap-1 sm:gap-2">
+                <!-- Botón de Exportación rápida de la vista actual (Excel / CSV / PDF) -->
+                <button onclick="quickExportApp.openModal()" id="btn-quick-export" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Exportar pantalla actual (Excel, CSV o PDF)">
+                    <i class="fa-solid fa-file-export text-lg"></i>
+                </button>
                 <!-- Botón de Ocultar / Mostrar Saldos -->
                 <button onclick="privacyMode.toggle()" id="btn-toggle-privacy" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ocultar saldos">
                     <i class="fa-solid fa-eye text-lg"></i>
@@ -7161,6 +7165,259 @@
             }
         };
 
+        // --- SUBMODULE: EXPORTACIÓN RÁPIDA DE LA PANTALLA ACTUAL (EXCEL / CSV / PDF) ---
+        const quickExportApp = {
+            getActiveViewLabel: () => {
+                const isAdmin = !!store.data?.settings?.isAdmin;
+                if (!isAdmin) {
+                    const ut = app._userTab || 'overview';
+                    const map = { overview: 'Resumen y Saldos', transactions: 'Transacciones', reports: 'Informes', planning: 'Planificación', wealth: 'Patrimonio' };
+                    return map[ut] || 'Resumen';
+                }
+                const tab = store.data?.settings?.activeTab || 'budget';
+                const map = {
+                    budget: 'Presupuesto',
+                    transactions: 'Transacciones',
+                    reports: 'Informes',
+                    planning: 'Planificación',
+                    advisor: 'Asesor',
+                    accounts: 'Cuentas',
+                    wealth: 'Patrimonio',
+                    settings: 'Ajustes y Reglas',
+                    data: 'Base de Datos',
+                    help: 'Ayuda'
+                };
+                return map[tab] || 'Vista';
+            },
+            _slug: (str) => String(str || 'vista')
+                .toLowerCase()
+                .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                .replace(/[^a-z0-9]+/g, '_')
+                .replace(/^_+|_+$/g, '') || 'vista',
+            _sheetName: (raw, used) => {
+                let name = String(raw || 'Datos').replace(/[:\\/?*[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Datos';
+                let finalName = name;
+                let idx = 2;
+                while (used.has(finalName)) {
+                    const suffix = ` (${idx++})`;
+                    finalName = name.slice(0, 31 - suffix.length) + suffix;
+                }
+                used.add(finalName);
+                return finalName;
+            },
+            _cleanText: (str) => String(str || '').replace(/\s+/g, ' ').trim(),
+            _isVisible: (el) => {
+                if (!el) return false;
+                if (el.offsetParent === null) return false;
+                const st = window.getComputedStyle(el);
+                return st.display !== 'none' && st.visibility !== 'hidden';
+            },
+            _cellText: (cell) => {
+                if (!cell) return '';
+                const clone = cell.cloneNode(true);
+                // Reemplazar inputs/selects/textareas por su valor actual visible
+                const origInputs = cell.querySelectorAll('input, select, textarea');
+                const cloneInputs = clone.querySelectorAll('input, select, textarea');
+                origInputs.forEach((inp, i) => {
+                    const target = cloneInputs[i];
+                    if (!target) return;
+                    let txt = '';
+                    if (inp.tagName === 'SELECT') {
+                        txt = inp.selectedOptions?.[0]?.textContent || inp.value || '';
+                    } else if (inp.type === 'checkbox' || inp.type === 'radio') {
+                        txt = inp.checked ? 'Sí' : 'No';
+                    } else if (inp.type === 'hidden') {
+                        txt = '';
+                    } else {
+                        txt = inp.value || '';
+                    }
+                    target.replaceWith(document.createTextNode(txt));
+                });
+                // Quitar iconos decorativos o botones vacíos
+                clone.querySelectorAll('i, svg, .sr-only, .no-export').forEach(n => n.remove());
+                return quickExportApp._cleanText(clone.textContent);
+            },
+            _guessTableTitle: (table, idx, fallbackTitle) => {
+                const cap = table.querySelector('caption')?.textContent;
+                if (cap && cap.trim()) return cap.trim();
+                const card = table.closest('.rounded-xl, .rounded-2xl, section, .bg-white');
+                const heading = card?.querySelector('h2, h3, h4')?.textContent;
+                if (heading && heading.trim()) return heading.trim();
+                return idx === 0 ? fallbackTitle : `${fallbackTitle} ${idx + 1}`;
+            },
+            extractSheets: () => {
+                const root = document.getElementById('main-content');
+                const viewLabel = quickExportApp.getActiveViewLabel();
+                if (!root) return [];
+
+                const usedNames = new Set();
+                const sheets = [];
+                const visibleTables = Array.from(root.querySelectorAll('table')).filter(t => quickExportApp._isVisible(t));
+
+                visibleTables.forEach((table, tIdx) => {
+                    const rows = [];
+                    const trs = Array.from(table.querySelectorAll('tr')).filter(tr => quickExportApp._isVisible(tr));
+                    trs.forEach(tr => {
+                        const cells = Array.from(tr.children).filter(c => (c.tagName === 'TH' || c.tagName === 'TD') && quickExportApp._isVisible(c));
+                        if (!cells.length) return;
+                        const rowVals = cells.map(c => quickExportApp._cellText(c));
+                        if (rowVals.some(v => v !== '')) rows.push(rowVals);
+                    });
+                    if (rows.length > 0) {
+                        // Eliminar columnas completamente vacías (ej. iconos de editar/borrar o checkbox)
+                        const maxCols = Math.max(...rows.map(r => r.length));
+                        const keepCol = [];
+                        for (let c = 0; c < maxCols; c++) {
+                            keepCol.push(rows.some(r => (r[c] || '') !== ''));
+                        }
+                        const filteredRows = rows.map(r => {
+                            const out = [];
+                            for (let c = 0; c < maxCols; c++) {
+                                if (keepCol[c]) out.push(r[c] ?? '');
+                            }
+                            return out;
+                        });
+                        const name = quickExportApp._sheetName(quickExportApp._guessTableTitle(table, tIdx, viewLabel), usedNames);
+                        sheets.push({ name, rows: filteredRows });
+                    }
+                });
+
+                // Si no hay tablas visibles (ej. Cuentas, Resumen Usuario, tarjetas), extraer contenido estructurado
+                if (sheets.length === 0) {
+                    const rows = [['Sección / Concepto', 'Detalle / Valor']];
+                    const candidates = Array.from(root.querySelectorAll('h2, h3, h4, .divide-y > div, .grid > div'));
+                    const seen = new Set();
+                    candidates.forEach(el => {
+                        if (!quickExportApp._isVisible(el)) return;
+                        if (el.tagName === 'DIV' && el.querySelector('table')) return;
+                        const text = quickExportApp._cellText(el);
+                        if (!text || text.length < 2 || text.length > 300 || seen.has(text)) return;
+                        seen.add(text);
+                        if (/^H[234]$/.test(el.tagName)) {
+                            rows.push([text, '']);
+                        } else {
+                            const parts = Array.from(el.children)
+                                .filter(ch => quickExportApp._isVisible(ch))
+                                .map(ch => quickExportApp._cellText(ch))
+                                .filter(Boolean);
+                            if (parts.length >= 2) rows.push([parts[0], parts.slice(1).join(' | ')]);
+                            else rows.push([text, '']);
+                        }
+                    });
+                    if (rows.length > 1) {
+                        sheets.push({ name: quickExportApp._sheetName(viewLabel, usedNames), rows });
+                    }
+                }
+                return sheets;
+            },
+            _buildFilename: (ext) => {
+                const view = quickExportApp._slug(quickExportApp.getActiveViewLabel());
+                const month = store.data?.settings?.currentMonth || getTodayLocalISO().slice(0, 7);
+                return `zerobudget_${view}_${month}_${getTodayLocalISO()}.${ext}`;
+            },
+            openModal: () => {
+                const viewLabel = quickExportApp.getActiveViewLabel();
+                const sheets = quickExportApp.extractSheets();
+                const totalRows = sheets.reduce((s, sh) => s + sh.rows.length, 0);
+                const hiddenWarn = privacyMode.isHidden()
+                    ? `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-2.5 text-xs"><i class="fa-solid fa-eye-slash mr-1"></i>El <strong>modo privacidad</strong> está activo: los saldos se exportarán ocultos tal como aparecen en pantalla.</div>`
+                    : '';
+                const body = `
+                    <div class="space-y-4">
+                        <div class="bg-gray-50 border rounded-xl p-3 text-xs text-gray-600 flex flex-wrap items-center justify-between gap-2">
+                            <span>Vista actual: <strong class="text-gray-900">${escapeHtml(viewLabel)}</strong></span>
+                            <span>${sheets.length > 0 ? `<strong>${sheets.length}</strong> tabla(s) · <strong>${totalRows}</strong> fila(s)` : 'Solo vista gráfica / impresión'}</span>
+                        </div>
+                        ${hiddenWarn}
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <button type="button" onclick="quickExportApp.exportExcel()" class="border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 hover:border-emerald-400 rounded-xl p-4 flex flex-col items-center gap-2 transition cursor-pointer">
+                                <i class="fa-solid fa-file-excel text-3xl text-emerald-600"></i>
+                                <span class="text-sm font-bold text-emerald-900">Excel</span>
+                                <span class="text-[11px] text-emerald-700">.xlsx</span>
+                            </button>
+                            <button type="button" onclick="quickExportApp.exportCSV()" class="border-2 border-sky-200 bg-sky-50 hover:bg-sky-100 hover:border-sky-400 rounded-xl p-4 flex flex-col items-center gap-2 transition cursor-pointer">
+                                <i class="fa-solid fa-file-csv text-3xl text-sky-600"></i>
+                                <span class="text-sm font-bold text-sky-900">CSV</span>
+                                <span class="text-[11px] text-sky-700">.csv (UTF-8)</span>
+                            </button>
+                            <button type="button" onclick="quickExportApp.exportPDF()" class="border-2 border-gray-200 bg-gray-50 hover:bg-gray-100 hover:border-gray-400 rounded-xl p-4 flex flex-col items-center gap-2 transition cursor-pointer">
+                                <i class="fa-solid fa-file-pdf text-3xl text-red-500"></i>
+                                <span class="text-sm font-bold text-gray-900">PDF / Imprimir</span>
+                                <span class="text-[11px] text-gray-600">Vista limpia</span>
+                            </button>
+                        </div>
+                        <p class="text-[11px] text-gray-400 text-center">Exporta los datos visibles actualmente en pantalla respetando filtros, orden y periodo activo.</p>
+                    </div>`;
+                const footer = `<button type="button" onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cerrar</button>`;
+                ui.showModal(`Exportar «${viewLabel}»`, body, footer, 'max-w-lg');
+            },
+            exportExcel: () => {
+                const sheets = quickExportApp.extractSheets();
+                if (!sheets.length) return ui.showToast('No hay datos tabulares visibles en esta pantalla. Prueba PDF / Imprimir.', 'info');
+                if (typeof XLSX === 'undefined') {
+                    ui.showToast('Librería Excel no disponible offline. Se exportará en CSV.', 'info');
+                    quickExportApp.exportCSV();
+                    return;
+                }
+                try {
+                    const wb = XLSX.utils.book_new();
+                    sheets.forEach(sh => {
+                        const ws = XLSX.utils.aoa_to_sheet(sh.rows);
+                        // Ajuste automático orientativo de ancho de columna
+                        const maxCols = Math.max(...sh.rows.map(r => r.length));
+                        ws['!cols'] = Array.from({ length: maxCols }, (_, c) => {
+                            const maxLen = sh.rows.reduce((m, r) => Math.max(m, String(r[c] ?? '').length), 8);
+                            return { wch: Math.min(48, Math.max(10, maxLen + 2)) };
+                        });
+                        XLSX.utils.book_append_sheet(wb, ws, sh.name);
+                    });
+                    XLSX.writeFile(wb, quickExportApp._buildFilename('xlsx'));
+                    const totalRows = sheets.reduce((s, sh) => s + sh.rows.length, 0);
+                    ui.closeModal();
+                    ui.showToast(`Excel exportado (${sheets.length} hoja${sheets.length > 1 ? 's' : ''}, ${totalRows} filas)`, 'success');
+                } catch (e) {
+                    console.error('Error exportando Excel:', e);
+                    ui.showToast('Error al generar el archivo Excel', 'error');
+                }
+            },
+            exportCSV: () => {
+                const sheets = quickExportApp.extractSheets();
+                if (!sheets.length) return ui.showToast('No hay datos visibles para exportar a CSV. Prueba PDF / Imprimir.', 'info');
+                const esc = (v) => {
+                    const s = String(v ?? '').replace(/"/g, '""');
+                    return /[;"\n\r]/.test(s) ? `"${s}"` : s;
+                };
+                const lines = [];
+                sheets.forEach((sh, idx) => {
+                    if (idx > 0) lines.push('');
+                    if (sheets.length > 1) lines.push(esc(`=== ${sh.name} ===`));
+                    sh.rows.forEach(r => lines.push(r.map(esc).join(';')));
+                });
+                const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = quickExportApp._buildFilename('csv');
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+                URL.revokeObjectURL(url);
+                const totalRows = sheets.reduce((s, sh) => s + sh.rows.length, 0);
+                ui.closeModal();
+                ui.showToast(`CSV exportado (${totalRows} filas)`, 'success');
+            },
+            exportPDF: () => {
+                const viewLabel = quickExportApp.getActiveViewLabel();
+                const prevTitle = document.title;
+                document.title = `ZeroBudget - ${viewLabel} - ${getTodayLocalISO()}`;
+                ui.closeModal();
+                setTimeout(() => {
+                    window.print();
+                    setTimeout(() => { document.title = prevTitle; }, 500);
+                }, 120);
+            }
+        };
+
         // --- SUBMODULE: AYUDA (SEPARACIÓN CLARA USUARIO VS ADMIN) ---
         const helpApp = {
             _section: 'usuario',
@@ -7341,12 +7598,16 @@
                                     <li>En ZeroBudget pulsa el <strong>icono de la nube</strong> (arriba) o ve a <strong>Base de Datos → Conectar GitHub</strong>, pega <code>propietario/repo</code> y el token, y pulsa <strong>Guardar y sincronizar</strong>.</li>
                                 </ol>
                             </div>
+                            <div class="bg-white border rounded-xl p-4 space-y-1.5">
+                                <h4 class="font-bold text-gray-800"><i class="fa-solid fa-file-export text-emerald-600 mr-1.5"></i>Exportación rápida de pantalla (Excel / CSV / PDF)</h4>
+                                <p class="text-gray-600">Pulsa el icono de <strong>exportar</strong> en la barra superior (disponible tanto en <strong>Modo Usuario</strong> como en <strong>Modo Admin</strong>) para descargar al instante lo que ves en pantalla en formato <strong>Excel (.xlsx)</strong> (una hoja por tabla visible), <strong>CSV (.csv UTF-8)</strong> o <strong>PDF / Imprimir</strong> (vista limpia sin menús). Respeta filtros, orden y periodo activo; en pantallas con campos editables como <em>Presupuesto</em> recoge los valores actuales.</p>
+                            </div>
                         </div>`;
                 } else if (section === 'patrimonio') {
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.2)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.3)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -7390,7 +7651,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.2</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.3</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -7398,7 +7659,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.2)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.3)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
