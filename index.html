@@ -464,6 +464,15 @@
         };
         const formatCurrency = (amount, currency = null) => currencyEngine.format(amount, currency, { exact: false });
         const formatCurrencyExact = (amount, currency = null) => currencyEngine.format(amount, currency, { exact: true });
+        const roundAmountForCurrency = (val, currency = null) => {
+            const num = Number(val) || 0;
+            if (!Number.isFinite(num)) return NaN;
+            if (currency && currencyEngine.isCrypto(currency)) {
+                const rounded = Math.round(num * 1e8) / 1e8;
+                return Math.abs(rounded) < 1e-10 ? 0 : rounded;
+            }
+            return roundMoney(num);
+        };
         const roundMoney = (val) => {
             const num = Number(val) || 0;
             const rounded = Math.round((num + Number.EPSILON) * 100) / 100;
@@ -2507,7 +2516,7 @@
                                 <div class="text-xs text-gray-400 flex items-center gap-2">${formatDate(t.date)}${badge}</div>
                             </div>
                             <div class="font-bold text-sm ${displayAmt > 0 ? 'text-emerald-600' : 'text-gray-900'}">
-                                ${formatCurrencyExact(displayAmt)}
+                                ${formatCurrencyExact(displayAmt, currencyEngine.normalizeCode(t.currency || currencyEngine.getAccountCurrency(acc)))}
                             </div>
                         </div>`;
                     });
@@ -3287,8 +3296,15 @@
                 if (!t) return;
                 const isTrf = t.type === 'transfer' && t.transferAccountId;
                 const catOpts = engine.buildGroupedCategoryOptions(t.categoryId || '', { emptyLabel: '-- Ingreso a Asignar / Sin cat. --' });
-                const accOpts = (sel) => store.data.accounts.map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
+                const baseCurr = currencyEngine.getBaseCurrency();
+                const accOpts = (sel) => store.data.accounts.map(a => {
+                    const ac = currencyEngine.getAccountCurrency(a);
+                    return `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${escapeHtml(a.name)}${ac !== baseCurr ? ` (${escapeHtml(ac)})` : ''}</option>`;
+                }).join('');
+                const txCurr = currencyEngine.normalizeCode(t.currency || currencyEngine.getAccountCurrency(t.accountId));
+                const isCrypto = currencyEngine.isCrypto(txCurr);
                 const displayAmt = isTrf ? Math.abs(Number(t.amount) || 0) : (Number(t.amount) || 0);
+                const amtInputVal = isCrypto ? String(displayAmt) : displayAmt.toFixed(2);
 
                 const body = `
                     <div class="space-y-3 text-sm">
@@ -3299,11 +3315,11 @@
                         <input type="hidden" id="etx-type" value="${isTrf ? 'transfer' : 'standard'}">
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="etx-date" value="${escapeHtml(t.date || '')}" class="w-full border rounded-lg p-2 text-sm"></div>
-                            <div><label class="block text-xs text-gray-500 mb-1">Importe (€)</label><input type="number" step="0.01" id="etx-amount" value="${displayAmt.toFixed(2)}" class="w-full border rounded-lg p-2 text-sm text-right"></div>
+                            <div><label id="etx-amount-label" class="block text-xs text-gray-500 mb-1">Importe (${escapeHtml(txCurr)})</label><input type="number" step="any" id="etx-amount" value="${amtInputVal}" class="w-full border rounded-lg p-2 text-sm text-right"></div>
                         </div>
                         <div><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="etx-payee" value="${escapeHtml(t.payee || '')}" class="w-full border rounded-lg p-2 text-sm"></div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                            <div><label id="etx-acc-label" class="block text-xs text-gray-500 mb-1">${isTrf ? 'Cuenta origen' : 'Cuenta'}</label><select id="etx-acc" class="w-full border rounded-lg p-2 text-sm">${accOpts(t.accountId)}</select></div>
+                            <div><label id="etx-acc-label" class="block text-xs text-gray-500 mb-1">${isTrf ? 'Cuenta origen' : 'Cuenta'}</label><select id="etx-acc" onchange="app.onEditTxAccountChange()" class="w-full border rounded-lg p-2 text-sm">${accOpts(t.accountId)}</select></div>
                             <div id="etx-cat-wrap" class="${isTrf ? 'hidden' : ''}"><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="etx-cat" class="w-full border rounded-lg p-2 text-sm">${catOpts}</select></div>
                             <div id="etx-dest-wrap" class="${isTrf ? '' : 'hidden'}"><label class="block text-xs text-gray-500 mb-1">Cuenta destino</label><select id="etx-dest" class="w-full border rounded-lg p-2 text-sm">${accOpts(t.transferAccountId || '')}</select></div>
                         </div>
@@ -3315,6 +3331,12 @@
                 const footer = `<button onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cancelar</button>
                     <button onclick="app.saveEditTx('${t.id}')" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Guardar cambios</button>`;
                 ui.showModal('Editar Transacción', body, footer);
+            },
+            onEditTxAccountChange: () => {
+                const accId = document.getElementById('etx-acc')?.value || '';
+                const curr = currencyEngine.getAccountCurrency(accId);
+                const lbl = document.getElementById('etx-amount-label');
+                if (lbl) lbl.textContent = `Importe (${curr})`;
             },
             setEditTxMode: (mode) => {
                 const isTrf = mode === 'transfer';
@@ -3341,8 +3363,9 @@
                 const mode = document.getElementById('etx-type')?.value || 'standard';
                 const date = document.getElementById('etx-date')?.value || '';
                 const payee = (document.getElementById('etx-payee')?.value || '').trim();
-                const rawAmount = roundMoney(parseFloat(document.getElementById('etx-amount')?.value));
                 const acc = document.getElementById('etx-acc')?.value || '';
+                const accCurr = currencyEngine.getAccountCurrency(acc);
+                const rawAmount = roundAmountForCurrency(parseFloat(document.getElementById('etx-amount')?.value), accCurr);
                 const cleared = !!document.getElementById('etx-cleared')?.checked;
                 if (!date || !payee || isNaN(rawAmount) || rawAmount === 0 || !acc) {
                     return ui.showToast("Rellena fecha, concepto, cuenta e importe ≠ 0", "error");
@@ -3358,6 +3381,7 @@
                     t.accountId = acc;
                     t.transferAccountId = dest;
                     t.categoryId = null;
+                    t.currency = accCurr;
                     t.amount = Math.abs(rawAmount);
                     t.cleared = cleared;
                     delete t.hash;
@@ -3370,6 +3394,7 @@
                     t.accountId = acc;
                     delete t.transferAccountId;
                     t.categoryId = categoryId;
+                    t.currency = accCurr;
                     t.amount = rawAmount;
                     t.cleared = cleared;
                     t.hash = engine.computeTxHash(date, rawAmount, payee, acc);
@@ -3792,8 +3817,8 @@
                                     <div class="md:col-span-2"><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="tx-payee" oninput="app.onPayeeInput(this.value)" placeholder="Ej. Mercadona, Nómina, Traspaso Ahorro..." class="w-full border p-2 rounded-lg text-sm"></div>
                                     <div id="tx-cat-wrap"><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="tx-cat" class="w-full border p-2 rounded-lg text-sm">${catOpts}</select></div>
                                     <div id="tx-dest-wrap" class="hidden"><label class="block text-xs text-gray-500 mb-1">Cuenta destino</label><select id="tx-dest-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
-                                    <div><label id="tx-acc-label" class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
-                                    <div><label class="block text-xs text-gray-500 mb-1">Importe</label><div class="flex gap-2"><input type="number" id="tx-amount" step="0.01" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
+                                    <div><label id="tx-acc-label" class="block text-xs text-gray-500 mb-1">Cuenta</label><select id="tx-acc" onchange="app.onAddTxAccountChange()" class="w-full border p-2 rounded-lg text-sm">${accOpts}</select></div>
+                                    <div><label id="tx-amount-label" class="block text-xs text-gray-500 mb-1">Importe (${escapeHtml(currencyEngine.getAccountCurrency(store.data.accounts[0]?.id || ''))})</label><div class="flex gap-2"><input type="number" id="tx-amount" step="any" placeholder="-45.50" class="w-full border p-2 rounded-lg text-sm"><button onclick="app.addTx()" class="bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg px-4 py-2" title="Añadir"><i class="fa-solid fa-plus"></i></button></div></div>
                                 </div>
                             </div>`}
                         </div>`;
@@ -3927,7 +3952,15 @@
                                 </div>
                             </td>
                             <td class="p-4 text-gray-500 hidden md:table-cell"><span class="bg-gray-100 text-gray-600 px-2 py-1 rounded text-xs">${isTransfer ? 'Interna' : escapeHtml(accName)}</span></td>
-                            <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${isTransfer ? formatCurrencyExact(Math.abs(t.amount)) : formatCurrencyExact(t.amount)}</td>
+                            <td class="p-4 text-right whitespace-nowrap ${isTransfer ? 'text-sky-700 font-medium' : (t.amount > 0 ? 'text-emerald-600 font-medium' : 'text-gray-900')}">${(() => {
+                                const txCurr = currencyEngine.normalizeCode(t.currency || currencyEngine.getAccountCurrency(t.accountId));
+                                const baseCurr = currencyEngine.getBaseCurrency();
+                                const amt = isTransfer ? Math.abs(Number(t.amount) || 0) : (Number(t.amount) || 0);
+                                const mainStr = formatCurrencyExact(amt, txCurr);
+                                if (txCurr === baseCurr) return mainStr;
+                                const eqBase = currencyEngine.toBase(amt, txCurr, t.fxRateToBase);
+                                return `<div>${mainStr}</div><div class="text-[10px] text-gray-400 font-normal">≈ ${formatCurrency(eqBase, baseCurr)}</div>`;
+                            })()}</td>
                             ${isReadOnly ? '' : `<td class="p-4 text-center whitespace-nowrap">${editBtn}${convBtn}<button onclick="app.delTx('${t.id}')" class="text-red-400 hover:text-red-600" title="Eliminar"><i class="fa-solid fa-trash-can"></i></button></td>`}
                         </tr>`; 
                     });
@@ -3980,12 +4013,21 @@
                     hint.classList.add('hidden');
                 }
             },
+            onAddTxAccountChange: () => {
+                const accId = document.getElementById('tx-acc')?.value || '';
+                const curr = currencyEngine.getAccountCurrency(accId);
+                const lbl = document.getElementById('tx-amount-label');
+                if (lbl) lbl.textContent = `Importe (${curr})`;
+                const inp = document.getElementById('tx-amount');
+                if (inp) inp.placeholder = currencyEngine.isCrypto(curr) ? '0.015' : '-45.50';
+            },
             addTx: () => {
                 const txType = document.getElementById('tx-type')?.value || 'standard';
                 const date = document.getElementById('tx-date').value;
                 const payee = document.getElementById('tx-payee').value.trim();
-                const rawAmount = roundMoney(parseFloat(document.getElementById('tx-amount').value));
                 const acc = document.getElementById('tx-acc').value;
+                const accCurr = currencyEngine.getAccountCurrency(acc);
+                const rawAmount = roundAmountForCurrency(parseFloat(document.getElementById('tx-amount').value), accCurr);
                 if (!date || !payee || isNaN(rawAmount) || rawAmount === 0 || !acc) {
                     return ui.showToast("Rellena todos los campos (se requiere cuenta e importe ≠ 0)", "error");
                 }
@@ -3997,13 +4039,13 @@
                     store.data.transactions.push({
                         id: generateId(), date, payee, type: 'transfer',
                         categoryId: null, accountId: acc, transferAccountId: destAcc,
-                        amount: Math.abs(rawAmount), cleared: false, author
+                        currency: accCurr, amount: Math.abs(rawAmount), cleared: false, author
                     });
                 } else {
                     const categoryId = document.getElementById('tx-cat').value || null;
                     store.data.transactions.push({
                         id: generateId(), date, payee, type: 'standard',
-                        categoryId, accountId: acc, amount: rawAmount,
+                        categoryId, accountId: acc, currency: accCurr, amount: rawAmount,
                         hash: engine.computeTxHash(date, rawAmount, payee, acc),
                         cleared: false, author
                     });
