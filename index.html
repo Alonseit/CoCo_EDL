@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.5</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.6</span>
                 </h1>
             </div>
             
@@ -3290,7 +3290,7 @@
             },
             
             // --- ADMIN TRANSACTIONS ---
-            _txFilter: { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, excludeTransfers: false, amtMode: '', amtMin: '', amtMax: '', amtAbs: false },
+            _txFilter: { q: '', acc: '', accs: [], cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: '', uncatOnly: false, excludeTransfers: false, amtMode: '', amtMin: '', amtMax: '', amtAbs: false },
             _txSort: { by: 'date', dir: 'desc' },
             setTxSort: (by) => {
                 const cur = app._txSort || { by: 'date', dir: 'desc' };
@@ -3299,6 +3299,52 @@
                     by,
                     dir: cur.by === by ? (cur.dir === 'asc' ? 'desc' : 'asc') : defaultDir
                 };
+                app.renderAdminTransactions();
+            },
+            _txAccMenuOpen: false,
+            _getSelectedAccs: () => {
+                const f = app._txFilter;
+                if (Array.isArray(f.accs) && f.accs.length > 0) return f.accs;
+                if (f.acc) return [f.acc];
+                return [];
+            },
+            toggleTxAccMenu: (force = null) => {
+                app._txAccMenuOpen = force === null ? !app._txAccMenuOpen : !!force;
+                if (app._txAccMenuOpen) app.toggleTxCatMenu(false);
+                const menu = document.getElementById('tx-acc-multi-menu');
+                if (menu) menu.classList.toggle('hidden', !app._txAccMenuOpen);
+            },
+            toggleTxAcc: (accId) => {
+                const f = app._txFilter;
+                const set = new Set(app._getSelectedAccs());
+                if (set.has(accId)) set.delete(accId);
+                else set.add(accId);
+                f.accs = Array.from(set);
+                f.acc = '';
+                app._txAccMenuOpen = true;
+                app.renderAdminTransactions();
+            },
+            toggleTxAccGroup: (groupKey) => {
+                const f = app._txFilter;
+                const groupIds = (store.data.accounts || []).filter(a => {
+                    if (groupKey === 'debt') return isDebtAccountType(a.type);
+                    if (groupKey === 'inv') return isInvestmentAccountType(a.type);
+                    return !isDebtAccountType(a.type) && !isInvestmentAccountType(a.type);
+                }).map(a => a.id);
+                if (!groupIds.length) return;
+                const set = new Set(app._getSelectedAccs());
+                const allSel = groupIds.every(id => set.has(id));
+                if (allSel) groupIds.forEach(id => set.delete(id));
+                else groupIds.forEach(id => set.add(id));
+                f.accs = Array.from(set);
+                f.acc = '';
+                app._txAccMenuOpen = true;
+                app.renderAdminTransactions();
+            },
+            clearTxAccs: (keepOpen = false) => {
+                app._txFilter.accs = [];
+                app._txFilter.acc = '';
+                app._txAccMenuOpen = !!keepOpen;
                 app.renderAdminTransactions();
             },
             _txCatMenuOpen: false,
@@ -3310,6 +3356,7 @@
             },
             toggleTxCatMenu: (force = null) => {
                 app._txCatMenuOpen = force === null ? !app._txCatMenuOpen : !!force;
+                if (app._txCatMenuOpen) app.toggleTxAccMenu(false);
                 const menu = document.getElementById('tx-cat-multi-menu');
                 if (menu) menu.classList.toggle('hidden', !app._txCatMenuOpen);
             },
@@ -3459,8 +3506,9 @@
             },
             clearTxFilter: () => {
                 const nowM = getMonthString(new Date());
-                app._txFilter = { q: '', acc: '', cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, excludeTransfers: false, amtMode: '', amtMin: '', amtMax: '', amtAbs: false };
+                app._txFilter = { q: '', acc: '', accs: [], cat: '', cats: [], month: '__current__', from: '', to: '', preset: 'month', quickYear: nowM.slice(0, 4), uncatOnly: false, excludeTransfers: false, amtMode: '', amtMin: '', amtMax: '', amtAbs: false };
                 app._txCatMenuOpen = false;
+                app._txAccMenuOpen = false;
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
@@ -3734,11 +3782,12 @@
                 const txFrom = activeRange.from, txTo = activeRange.to;
                 const activeMonthFilter = f.month === '__current__' ? currentM : (f.month === 'all' || f.month === 'range' ? '' : f.month);
 
+                const selectedAccs = app._getSelectedAccs().filter(id => idx.accountMap[id]);
                 const selectedCats = app._getSelectedCats();
                 const selectedCatSet = new Set(selectedCats);
                 const txs = allTxs.filter(t => {
                     const isTransfer = t.type === 'transfer' && t.transferAccountId;
-                    if (f.acc && t.accountId !== f.acc && !(isTransfer && t.transferAccountId === f.acc)) return false;
+                    if (selectedAccs.length > 0 && !selectedAccs.includes(t.accountId) && !(isTransfer && selectedAccs.includes(t.transferAccountId))) return false;
                     if (f.month === 'range') {
                         if (!t.date || (txFrom && t.date < txFrom) || (txTo && t.date > txTo)) return false;
                     } else if (activeMonthFilter && !t.date?.startsWith(activeMonthFilter)) {
@@ -3835,7 +3884,68 @@
                 const catOpts = engine.buildGroupedCategoryOptions('', { emptyLabel: '-- Ingreso a Asignar --' });
                 let accOpts = '';
                 store.data.accounts.forEach(a => accOpts += `<option value="${a.id}">${escapeHtml(a.name)}</option>`);
-                const accFilterOpts = `<option value="">Todas las cuentas</option>` + store.data.accounts.map(a => `<option value="${a.id}" ${a.id === f.acc ? 'selected' : ''}>${escapeHtml(a.name)}</option>`).join('');
+                const accGroupsDef = [
+                    { key: 'liq', label: 'Liquidez (Corriente / Efectivo)', accs: store.data.accounts.filter(a => !isDebtAccountType(a.type) && !isInvestmentAccountType(a.type)) },
+                    { key: 'inv', label: 'Inversión / Ahorro / Cripto', accs: store.data.accounts.filter(a => isInvestmentAccountType(a.type)) },
+                    { key: 'debt', label: 'Deuda y Pasivos', accs: store.data.accounts.filter(a => isDebtAccountType(a.type)) }
+                ].filter(g => g.accs.length > 0);
+                const accBtnLabel = selectedAccs.length === 0
+                    ? 'Todas las cuentas'
+                    : (selectedAccs.length === 1 ? (idx.accountMap[selectedAccs[0]]?.name || '1 cuenta') : `${selectedAccs.length} cuentas`);
+                const accGroupMenuHtml = accGroupsDef.map(g => {
+                    const allInG = g.accs.every(a => selectedAccs.includes(a.id));
+                    const someInG = g.accs.some(a => selectedAccs.includes(a.id));
+                    return `<div class="mb-1.5">
+                        <label class="flex items-center justify-between gap-2 px-2 py-1 rounded bg-gray-50 hover:bg-gray-100 cursor-pointer text-[11px] font-bold text-gray-700 select-none">
+                            <span class="flex items-center gap-1.5 truncate">
+                                <input type="checkbox" ${allInG ? 'checked' : ''} onchange="app.toggleTxAccGroup('${g.key}')" class="rounded text-emerald-600 focus:ring-emerald-500">
+                                <span class="truncate">${escapeHtml(g.label)}</span>
+                            </span>
+                            <span class="text-[10px] font-normal text-gray-400">${someInG ? `${g.accs.filter(a => selectedAccs.includes(a.id)).length}/${g.accs.length}` : g.accs.length}</span>
+                        </label>
+                        <div class="pl-4 mt-0.5 space-y-0.5">
+                            ${g.accs.map(a => {
+                                const checked = selectedAccs.includes(a.id);
+                                const curr = currencyEngine.getAccountCurrency(a);
+                                return `<label class="flex items-center justify-between gap-2 px-2 py-1 rounded hover:bg-gray-100 cursor-pointer text-xs select-none ${checked ? 'bg-indigo-50/70 text-indigo-800 font-medium' : 'text-gray-700'}">
+                                    <span class="flex items-center gap-2 min-w-0">
+                                        <input type="checkbox" ${checked ? 'checked' : ''} onchange="app.toggleTxAcc('${a.id}')" class="rounded text-indigo-600 focus:ring-indigo-500">
+                                        <span class="truncate">${escapeHtml(a.name)}</span>
+                                    </span>
+                                    <span class="text-[10px] text-gray-400 shrink-0">${escapeHtml(curr)}</span>
+                                </label>`;
+                            }).join('')}
+                        </div>
+                    </div>`;
+                }).join('');
+                const accFilterMultiHtml = `
+                    <div id="tx-acc-multi-wrap" class="relative">
+                        <button type="button" onclick="app.toggleTxAccMenu()" class="flex items-center justify-between gap-2 border rounded-lg px-2.5 py-1.5 text-xs bg-white hover:bg-gray-50 max-w-[210px] min-w-[145px] ${selectedAccs.length > 0 ? 'border-indigo-400 text-indigo-700 font-semibold bg-indigo-50/40' : 'text-gray-700'}" title="Filtrar por una o varias cuentas">
+                            <span class="truncate">${escapeHtml(accBtnLabel)}</span>
+                            <i class="fa-solid fa-chevron-down text-[10px] text-gray-400 shrink-0"></i>
+                        </button>
+                        <div id="tx-acc-multi-menu" class="${app._txAccMenuOpen ? '' : 'hidden'} absolute left-0 top-full mt-1 z-40 w-72 bg-white border border-gray-200 rounded-xl shadow-xl overflow-hidden">
+                            <div class="px-3 py-2 bg-gray-50 border-b flex items-center justify-between text-[11px]">
+                                <span class="font-semibold text-gray-600">Cuentas</span>
+                                <div class="flex items-center gap-2">
+                                    ${selectedAccs.length > 0 ? `<button type="button" onclick="app.clearTxAccs(true)" class="text-indigo-600 hover:text-indigo-800 font-semibold">Limpiar</button>` : ''}
+                                    <button type="button" onclick="app.toggleTxAccMenu(false)" class="px-1.5 py-0.5 bg-gray-800 text-white rounded text-[10px] font-semibold">Listo</button>
+                                </div>
+                            </div>
+                            <div class="p-2 max-h-72 overflow-y-auto space-y-1">
+                                ${accGroupMenuHtml || '<div class="text-xs text-gray-400 italic p-2">No hay cuentas</div>'}
+                            </div>
+                            <div class="px-3 py-1.5 bg-gray-50 border-t text-[10px] text-gray-400">
+                                Pulsa un grupo para marcar/desmarcar todas sus cuentas
+                            </div>
+                        </div>
+                    </div>`;
+                const selectedAccChipsHtml = selectedAccs.length > 1 ? `
+                    <div class="flex flex-wrap items-center gap-1.5 px-1 text-[11px]">
+                        <span class="text-gray-400">Cuentas:</span>
+                        ${selectedAccs.map(id => `<span class="inline-flex items-center gap-1 bg-sky-50 text-sky-700 border border-sky-200 px-2 py-0.5 rounded-full font-medium">${escapeHtml(idx.accountMap[id]?.name || 'Cuenta')}<button type="button" onclick="app.toggleTxAcc('${id}'); app.toggleTxAccMenu(false);" class="hover:text-sky-900" title="Quitar">×</button></span>`).join('')}
+                        <button type="button" onclick="app.clearTxAccs(false)" class="text-gray-500 hover:text-gray-800 underline ml-1">Quitar todas</button>
+                    </div>` : '';
                 const specialCatLabels = {
                     '__uncat__': 'Sin categoría',
                     '__income_unassigned__': 'Ingreso a asignar',
@@ -4056,7 +4166,7 @@
                                 <input id="tx-search-q" type="text" value="${escapeHtml(f.q)}" placeholder="Buscar concepto..." oninput="document.getElementById('tx-search-clear')?.classList.toggle('hidden', !this.value)" onchange="app.setTxFilter('q', this.value)" onkeydown="if(event.key==='Escape' && this.value){this.value=''; app.setTxFilter('q', '');}" class="border rounded-lg pl-2.5 pr-7 py-1.5 text-xs w-full">
                                 <button id="tx-search-clear" type="button" onmousedown="event.preventDefault();" onclick="const el=document.getElementById('tx-search-q'); if(el) el.value=''; app.setTxFilter('q', '');" class="${f.q ? '' : 'hidden'} absolute right-1.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 px-1 leading-none" title="Borrar búsqueda" aria-label="Borrar búsqueda"><i class="fa-solid fa-xmark"></i></button>
                             </div>
-                            <select onchange="app.setTxFilter('acc', this.value)" class="border rounded-lg px-2 py-1.5 text-xs max-w-[180px]">${accFilterOpts}</select>
+                            ${accFilterMultiHtml}
                             ${catFilterMultiHtml}
                             <select onchange="app.setTxFilter('month', this.value)" class="border rounded-lg px-2 py-1.5 text-xs">${monthFilterOpts}</select>
                             <div class="flex items-center gap-1">
@@ -4081,12 +4191,13 @@
                             <label class="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-sky-50 text-sky-800 border border-sky-200 cursor-pointer whitespace-nowrap" title="Ocultar transferencias internas">
                                 <input type="checkbox" ${f.excludeTransfers ? 'checked' : ''} onchange="app.setTxFilter('excludeTransfers', this.checked)"> Ocultar ⇄
                             </label>
-                            ${(f.q || f.acc || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.excludeTransfers || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
+                            ${(f.q || selectedAccs.length > 0 || selectedCats.length > 0 || f.month !== '__current__' || f.uncatOnly || f.excludeTransfers || f.amtMode) ? `<button onclick="app.clearTxFilter()" class="px-2 py-1 text-gray-500 hover:text-gray-800" title="Limpiar filtros"><i class="fa-solid fa-xmark"></i></button>` : ''}
                             ${isReadOnly ? '' : `<div class="ml-auto flex items-center gap-1.5">
                                 <button type="button" onclick="transferAuditApp.open()" class="px-3 py-1.5 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 rounded-lg font-semibold whitespace-nowrap" title="Analizar coherencia de transferencias internas y emparejar entradas/salidas"><i class="fa-solid fa-scale-balanced mr-1"></i>Analizar ⇄</button>
                                 <button onclick="app.applyRulesToExisting()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg font-semibold whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Aplicar reglas</button>
                             </div>`}
                         </div>
+                        ${selectedAccChipsHtml}
                         ${selectedCatChipsHtml}
                         ${isReadOnly ? '' : bulkBar}
                         ${(() => {
@@ -4213,10 +4324,13 @@
                 if (!app._txCatClickBound) {
                     app._txCatClickBound = true;
                     document.addEventListener('click', (e) => {
-                        if (!app._txCatMenuOpen) return;
-                        const wrap = document.getElementById('tx-cat-multi-wrap');
-                        if (wrap && !wrap.contains(e.target)) {
-                            app.toggleTxCatMenu(false);
+                        if (app._txCatMenuOpen) {
+                            const wrap = document.getElementById('tx-cat-multi-wrap');
+                            if (wrap && !wrap.contains(e.target)) app.toggleTxCatMenu(false);
+                        }
+                        if (app._txAccMenuOpen) {
+                            const wrapA = document.getElementById('tx-acc-multi-wrap');
+                            if (wrapA && !wrapA.contains(e.target)) app.toggleTxAccMenu(false);
                         }
                     });
                 }
@@ -4967,6 +5081,7 @@
             _showOk: false,
             _findings: [],
             _selectedIds: new Set(),
+            _ignoredIds: new Set(),
             _dayDiff: (a, b) => {
                 if (!a || !b) return Infinity;
                 const d1 = periodTimeline.isoToDay(a);
@@ -4979,6 +5094,7 @@
             },
             open: () => {
                 transferAuditApp._selectedIds = new Set();
+                transferAuditApp._ignoredIds = new Set();
                 transferAuditApp.analyze(true);
                 transferAuditApp.renderModal();
             },
@@ -5310,21 +5426,131 @@
                 ui.closeModal();
                 app.openEditTx(txId);
             },
+            ignoreFinding: (findingId) => {
+                transferAuditApp._ignoredIds.add(findingId);
+                transferAuditApp._selectedIds.delete(findingId);
+                transferAuditApp.renderModal();
+            },
+            fixRemoveTx: (txId, label = 'Eliminar movimiento duplicado') => {
+                const txs = store.data.transactions || [];
+                const idx = txs.findIndex(t => t.id === txId);
+                if (idx < 0) return ui.showToast('El movimiento ya fue modificado o eliminado', 'info');
+                store.pushUndo(label);
+                txs.splice(idx, 1);
+                engine.invalidateCache();
+                store.save();
+                app.render();
+                transferAuditApp.analyze(true);
+                transferAuditApp.renderModal();
+                ui.showToast('Movimiento eliminado (puedes Deshacer si hace falta)', 'success');
+            },
+            _renderTxCard: (tx, label, accMap, catMap, otherTx = null) => {
+                if (!tx) return '';
+                const isTr = tx.type === 'transfer' && tx.transferAccountId;
+                const srcName = accMap[tx.accountId]?.name || 'Desconocida';
+                const dstName = isTr ? (accMap[tx.transferAccountId]?.name || 'Desconocida') : '';
+                const accStr = isTr ? `⇄ ${srcName} → ${dstName}` : srcName;
+                const curr = currencyEngine.normalizeCode(tx.currency || currencyEngine.getAccountCurrency(tx.accountId));
+                const amt = isTr ? Math.abs(Number(tx.amount) || 0) : (Number(tx.amount) || 0);
+                const catName = isTr ? 'Transferencia interna' : (tx.categoryId && catMap[tx.categoryId] ? catMap[tx.categoryId].name : (amt > 0 ? 'Ingreso a asignar' : 'Sin categoría'));
+                const diffDate = otherTx && otherTx.date !== tx.date;
+                const diffPayee = otherTx && engine.normalizePayee(otherTx.payee) !== engine.normalizePayee(tx.payee);
+                return `<div class="bg-white border rounded-xl p-3 space-y-1.5 text-[11px] shadow-sm min-w-0">
+                    <div class="flex items-center justify-between gap-2 pb-1 border-b border-gray-100">
+                        <span class="text-[10px] font-bold uppercase tracking-wide text-gray-500">${escapeHtml(label)}</span>
+                        <span class="text-[10px] ${tx.cleared ? 'text-emerald-700 bg-emerald-50 border border-emerald-200' : 'text-gray-500 bg-gray-100'} px-1.5 py-0.5 rounded">${tx.cleared ? '✓ Conciliado' : 'Pendiente'}</span>
+                    </div>
+                    <div class="flex justify-between gap-2">
+                        <span class="text-gray-400 shrink-0">Fecha:</span>
+                        <span class="font-semibold text-right ${diffDate ? 'text-amber-700 bg-amber-50 px-1 rounded' : 'text-gray-800'}">${formatDate(tx.date)}</span>
+                    </div>
+                    <div class="flex justify-between gap-2">
+                        <span class="text-gray-400 shrink-0">Cuenta:</span>
+                        <span class="font-medium text-right text-gray-800 truncate">${escapeHtml(accStr)}</span>
+                    </div>
+                    <div class="flex justify-between gap-2">
+                        <span class="text-gray-400 shrink-0">Concepto:</span>
+                        <span class="text-right truncate ${diffPayee ? 'font-medium text-indigo-800' : 'text-gray-700'}" title="${escapeHtml(tx.payee || '')}">${escapeHtml(tx.payee || 'Sin concepto')}</span>
+                    </div>
+                    <div class="flex justify-between gap-2">
+                        <span class="text-gray-400 shrink-0">Categoría:</span>
+                        <span class="text-right text-gray-600 truncate">${escapeHtml(catName)}</span>
+                    </div>
+                    <div class="flex justify-between items-center gap-2 pt-1 border-t border-gray-100">
+                        <span class="text-gray-400 shrink-0">Importe:</span>
+                        <span class="text-sm font-bold ${isTr ? 'text-sky-700' : (amt >= 0 ? 'text-emerald-600' : 'text-gray-900')}">${formatCurrencyExact(amt, curr)}</span>
+                    </div>
+                </div>`;
+            },
             renderModal: () => {
-                const findings = transferAuditApp._findings;
+                const findings = transferAuditApp._findings.filter(f => !transferAuditApp._ignoredIds.has(f.id));
                 const issues = findings.filter(f => f.level === 'issue');
                 const doubts = findings.filter(f => f.level === 'doubt');
                 const okList = transferAuditApp._okTransfers || [];
+                const txsAll = store.data?.transactions || [];
+                const txMap = Object.fromEntries(txsAll.map(t => [t.id, t]));
                 const accMap = Object.fromEntries((store.data?.accounts || []).map(a => [a.id, a]));
+                const catMap = Object.fromEntries((store.data?.categories || []).map(c => [c.id, c]));
                 const selCount = findings.filter(f => f.fixable && transferAuditApp._selectedIds.has(f.id)).length;
 
                 const renderRow = (f) => {
                     const checked = transferAuditApp._selectedIds.has(f.id);
                     const safeId = escapeHtml(f.id);
                     const badgeCls = f.level === 'issue' ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-800';
+
+                    // Comparación en paralelo estilo Windows para casos con 2 movimientos (dudas, duplicados o pares)
+                    let leftTx = null, rightTx = null, leftLabel = 'Movimiento A', rightLabel = 'Movimiento B';
+                    if (f.kind === 'unlinked_pair' && txMap[f.outId] && txMap[f.inId]) {
+                        leftTx = txMap[f.outId]; rightTx = txMap[f.inId];
+                        leftLabel = 'Salida (Origen)'; rightLabel = 'Entrada (Destino)';
+                    } else if (f.kind === 'dup_transfer' && txMap[f.primaryId] && txMap[f.removeId]) {
+                        leftTx = txMap[f.primaryId]; rightTx = txMap[f.removeId];
+                        leftLabel = 'Opción A (Original)'; rightLabel = 'Opción B (Duplicada)';
+                    } else if (f.kind === 'dup_standard_leg' && txMap[f.primaryId] && txMap[f.removeId]) {
+                        leftTx = txMap[f.primaryId]; rightTx = txMap[f.removeId];
+                        leftLabel = 'Transferencia ⇄ existente'; rightLabel = 'Movimiento coincidente';
+                    }
+
+                    if (leftTx && rightTx) {
+                        const dayDiff = transferAuditApp._dayDiff(leftTx.date, rightTx.date);
+                        let buttonsHtml = '';
+                        if (f.kind === 'unlinked_pair') {
+                            buttonsHtml = `
+                                <button type="button" onclick="transferAuditApp.fixOne('${safeId}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold"><i class="fa-solid fa-right-left mr-1"></i>Unificar en ⇄</button>
+                                <button type="button" onclick="transferAuditApp.ignoreFinding('${safeId}')" class="px-2.5 py-1 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-[11px] font-semibold">Mantener ambos</button>`;
+                        } else if (f.kind === 'dup_transfer') {
+                            buttonsHtml = `
+                                <button type="button" onclick="transferAuditApp.fixRemoveTx('${escapeHtml(rightTx.id)}', 'Conservar Opción A')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold">Conservar A</button>
+                                <button type="button" onclick="transferAuditApp.fixRemoveTx('${escapeHtml(leftTx.id)}', 'Conservar Opción B')" class="px-2.5 py-1 bg-sky-600 hover:bg-sky-700 text-white rounded-lg text-[11px] font-semibold">Conservar B</button>
+                                <button type="button" onclick="transferAuditApp.ignoreFinding('${safeId}')" class="px-2.5 py-1 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-[11px] font-semibold">Mantener ambos</button>`;
+                        } else {
+                            buttonsHtml = `
+                                <button type="button" onclick="transferAuditApp.fixOne('${safeId}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold">Conservar ⇄ (borrar derecho)</button>
+                                <button type="button" onclick="transferAuditApp.ignoreFinding('${safeId}')" class="px-2.5 py-1 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-[11px] font-semibold">Mantener ambos</button>`;
+                        }
+                        return `<div class="p-3 border-b border-gray-100 last:border-0 text-xs bg-gray-50/50 space-y-2.5">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    ${f.fixable ? `<input type="checkbox" ${checked ? 'checked' : ''} onchange="transferAuditApp.toggleSelect('${safeId}', this.checked)" class="rounded text-emerald-600">` : ''}
+                                    <span class="font-semibold text-gray-800">${escapeHtml(f.title)}</span>
+                                    <span class="text-[9px] uppercase px-1.5 py-0.5 rounded font-bold ${badgeCls}">${f.level === 'issue' ? 'Fallo' : 'Duda'}</span>
+                                    ${dayDiff > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 font-medium">Desfase Δ${dayDiff}d</span>` : `<span class="text-[10px] px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium">Mismo día</span>`}
+                                </div>
+                            </div>
+                            <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                ${transferAuditApp._renderTxCard(leftTx, leftLabel, accMap, catMap, rightTx)}
+                                ${transferAuditApp._renderTxCard(rightTx, rightLabel, accMap, catMap, leftTx)}
+                            </div>
+                            <div class="flex flex-wrap items-center justify-end gap-1.5">${buttonsHtml}</div>
+                        </div>`;
+                    }
+
                     const actionBtn = f.fixable
                         ? `<button type="button" onclick="transferAuditApp.fixOne('${safeId}')" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold whitespace-nowrap">${escapeHtml(f.actionLabel)}</button>`
-                        : `<button type="button" onclick="transferAuditApp.editTxFromAudit('${escapeHtml(f.editTxId)}')" class="px-2.5 py-1 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-[11px] font-semibold whitespace-nowrap"><i class="fa-solid fa-pen-to-square mr-1"></i>Editar</button>`;
+                        : `<div class="flex items-center gap-1.5">
+                            <button type="button" onclick="transferAuditApp.editTxFromAudit('${escapeHtml(f.editTxId)}')" class="px-2.5 py-1 bg-white border border-gray-300 hover:bg-gray-50 text-gray-700 rounded-lg text-[11px] font-semibold whitespace-nowrap"><i class="fa-solid fa-pen-to-square mr-1"></i>Editar</button>
+                            <button type="button" onclick="transferAuditApp.ignoreFinding('${safeId}')" class="px-2 py-1 bg-white border border-gray-200 hover:bg-gray-50 text-gray-500 rounded-lg text-[11px]" title="Ignorar">Ignorar</button>
+                           </div>`;
                     return `<div class="flex flex-wrap sm:flex-nowrap items-start sm:items-center justify-between gap-2 p-2.5 border-b border-gray-100 last:border-0 text-xs hover:bg-gray-50">
                         <div class="flex items-start gap-2.5 min-w-0 flex-1">
                             ${f.fixable ? `<input type="checkbox" ${checked ? 'checked' : ''} onchange="transferAuditApp.toggleSelect('${safeId}', this.checked)" class="mt-0.5 rounded text-emerald-600">` : `<span class="w-4 text-center text-gray-300 mt-0.5">?</span>`}
@@ -5365,7 +5591,7 @@
                         <div class="bg-amber-50 px-3 py-2 border-b border-amber-200 flex items-center justify-between text-xs font-bold text-amber-900">
                             <span><i class="fa-solid fa-triangle-exclamation mr-1.5"></i>Fallos detectados y auto-corregibles (${issues.length})</span>
                         </div>
-                        <div class="max-h-56 overflow-y-auto bg-white">${issues.map(renderRow).join('')}</div>
+                        <div class="max-h-80 overflow-y-auto bg-white">${issues.map(renderRow).join('')}</div>
                     </div>` : `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-xs font-medium"><i class="fa-solid fa-circle-check mr-1.5"></i>No hay fallos claros en las transferencias internas con una tolerancia de ±${transferAuditApp._toleranceDays} días.</div>`}
 
                     ${doubts.length > 0 ? `
@@ -5373,7 +5599,7 @@
                         <div class="bg-indigo-50 px-3 py-2 border-b border-indigo-200 text-xs font-bold text-indigo-900">
                             <i class="fa-solid fa-circle-question mr-1.5"></i>Dudas para revisión manual (${doubts.length})
                         </div>
-                        <div class="max-h-56 overflow-y-auto bg-white">${doubts.map(renderRow).join('')}</div>
+                        <div class="max-h-80 overflow-y-auto bg-white">${doubts.map(renderRow).join('')}</div>
                     </div>` : ''}
 
                     ${okList.length > 0 ? `
@@ -5390,7 +5616,7 @@
                     <button type="button" onclick="ui.closeModal()" class="px-3.5 py-2 border rounded-lg text-xs font-semibold">Cerrar</button>
                     <button id="ta-fix-selected-btn" type="button" onclick="transferAuditApp.fixSelected()" ${selCount === 0 ? 'disabled' : ''} class="px-3.5 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 text-white rounded-lg text-xs font-semibold">Corregir seleccionados (${selCount})</button>
                     ${issues.length > 0 ? `<button type="button" onclick="transferAuditApp.fixAllIssues()" class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold">Autocorregir todos (${issues.length})</button>` : ''}`;
-                ui.showModal('Análisis de Transferencias Internas', body, footer, 'max-w-3xl');
+                ui.showModal('Análisis de Transferencias Internas', body, footer, 'max-w-4xl');
             }
         };
 
@@ -7634,8 +7860,8 @@
                                         <li><strong>Movimiento:</strong> úsalo para ingresos reales (en positivo, ej. <code>2100</code>) o gastos reales (en negativo, ej. <code>-45.50</code>). Si el concepto coincide con una regla guardada, la categoría se selecciona sola.</li>
                                         <li><strong>⇄ Transferencia interna:</strong> úsala cuando mueves dinero entre dos cuentas propias (ej. de <em>Corriente</em> a <em>Ahorro</em>) o pagas la tarjeta de crédito. También puedes convertir un movimiento ya importado pulsando el icono <code>⇄</code> en su fila.</li>
                                         <li><strong>Ahorro e Inversión vs. Transferencia:</strong> las transferencias internas no llevan categoría ni afectan a Informes. Si tu cuenta de ahorro está dada de alta en la app, regístralo como <em>⇄ Transferencia interna</em> y <strong>asigna</strong> ese importe al sobre <em>Ahorro e Inversión</em> en Presupuesto; si envías dinero a un bróker o plataforma externa no registrada, regístralo como movimiento normal negativo en esa categoría.</li>
-                                        <li><strong>Analizar ⇄ (coherencia de transferencias):</strong> en <em>Transacciones</em>, pulsa <strong>Analizar ⇄</strong> para comprobar pares de entrada/salida entre distintas cuentas con un <strong>desfase configurable de días</strong> (ideal para transferencias internacionales). Separa <em>Fallos auto-corregibles</em> (pares sin enlazar, duplicados, transferencias con categoría o inválidas), <em>Dudas</em> (múltiples coincidencias o movimientos sin contrapartida) y <em>Coherentes</em>, permitiendo autocorregir <strong>todos, los seleccionados o uno por uno</strong> (con soporte de <em>Deshacer</em>).</li>
-                                        <li><strong>Filtros, ordenación y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, grupo o categoría (con botón <strong>×</strong> dentro del buscador y tecla <code>Esc</code> para borrar la búsqueda y recuperar los movimientos), <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable, tratando <em>Ingreso a asignar</em> como categoría aparte de <em>Sin categoría</em>), <em>Solo sin categoría</em> (solo gastos sin asignar, sin incluir ingresos a asignar), <strong>Ocultar ⇄</strong> (para esconder transferencias internas) o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>, con casilla <strong>|Valor abs.|</strong> para ignorar el signo, ej. <code>680</code> muestra <code>+680</code> y <code>-680</code>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes. Además, pulsa cualquier cabecera de la tabla (<strong>Conciliado, Fecha, Beneficiario, Categoría, Cuenta o Importe</strong>) para ordenar ascendente/descendente.</li>
+                                        <li><strong>Analizar ⇄ (coherencia de transferencias):</strong> en <em>Transacciones</em>, pulsa <strong>Analizar ⇄</strong> para comprobar pares de entrada/salida entre distintas cuentas con un <strong>desfase configurable de días</strong> (ideal para transferencias internacionales). Separa <em>Fallos auto-corregibles</em>, <em>Dudas</em> y <em>Coherentes</em>, mostrando los casos de dos movimientos (duplicados, pares sin enlazar o coincidencias dudosas) <strong>en paralelo</strong> estilo conflicto de archivos (izquierda vs. derecha) con diferencias resaltadas y botones directos: <em>Unificar en ⇄</em>, <em>Conservar A</em>, <em>Conservar B</em> o <em>Mantener ambos</em> (con soporte de <em>Deshacer</em>).</li>
+                                        <li><strong>Filtros, ordenación y reglas en lote:</strong> por defecto muestra solo el <em>Mes activo</em> seleccionado arriba (puedes cambiar a <em>Todos los meses</em> o usar la barra de periodo), busca por concepto, cuenta, grupo o categoría (con botón <strong>×</strong> dentro del buscador y tecla <code>Esc</code> para borrar la búsqueda y recuperar los movimientos), <strong>una o varias cuentas o grupos de cuentas</strong> (Liquidez, Inversión/Ahorro/Cripto, Deuda), <strong>una o varias categorías o grupos completos</strong> (con casillas en el desplegable, tratando <em>Ingreso a asignar</em> como categoría aparte de <em>Sin categoría</em>), <em>Solo sin categoría</em> (solo gastos sin asignar, sin incluir ingresos a asignar), <strong>Ocultar ⇄</strong> (para esconder transferencias internas) o <strong>importe</strong> (<em>Solo gastos, Solo ingresos, |Importe| ≥/≤ X, Mayor/Menor que X, Entre X e Y, Igual a X</em>, con casilla <strong>|Valor abs.|</strong> para ignorar el signo, ej. <code>680</code> muestra <code>+680</code> y <code>-680</code>), y pulsa <strong>Aplicar reglas</strong> para categorizar de golpe todos los movimientos coincidentes. Además, pulsa cualquier cabecera de la tabla (<strong>Conciliado, Fecha, Beneficiario, Categoría, Cuenta o Importe</strong>) para ordenar ascendente/descendente.</li>
                                         <li><strong>Editar movimientos (<i class="fa-solid fa-pen-to-square"></i>):</strong> pulsa el icono de lápiz en cualquier fila para modificar fecha, concepto, categoría, cuenta, importe, estado conciliado o tipo (normal/transferencia), y opcionalmente guardar una regla automática. En toda la app, las categorías muestran el esquema <strong>Grupo › Categoría</strong> (y los desplegables las agrupan igual que en Configuración).</li>
                                         <li><strong>Edición masiva y Deshacer:</strong> usa la primera casilla de cada fila o <strong>Seleccionar todas</strong> para cambiar categoría/cuenta, conciliar, desconciliar o eliminar en bloque. El botón <strong>Deshacer</strong> (barra Admin superior) revierte hasta las últimas 8 acciones.</li>
                                     </ul>
@@ -7749,7 +7975,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.5)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.6)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -7793,7 +8019,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.5</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.6</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -7801,7 +8027,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.5)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.6)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
