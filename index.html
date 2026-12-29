@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.3</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.4</span>
                 </h1>
             </div>
             
@@ -3157,6 +3157,7 @@
                     html += `<tr><td colspan="4" class="p-8 text-center text-gray-500">No hay categorías de gasto configuradas. Ve a "Ajustes y Reglas" para crear tu presupuesto.</td></tr>`;
                 }
 
+                let budTotalCats = 0, budTotalGroups = 0, budTotalAssigned = 0, budTotalAct = 0, budTotalDisp = 0;
                 nonEmptyGroups.forEach(g => {
                     const cats = store.data.categories.filter(c => c.groupId === g.id);
                     if(cats.length === 0) return;
@@ -3165,6 +3166,11 @@
                     const gAssigned = roundMoney(cats.reduce((s, c) => s + (store.data.allocations[month]?.[c.id] || 0), 0));
                     const gAct = roundMoney(cats.reduce((s, c) => s + engine.getActivity(c.id, month), 0));
                     const gDisp = roundMoney(cats.reduce((s, c) => s + engine.getCategoryAvailable(c.id, month), 0));
+                    budTotalGroups++;
+                    budTotalCats += cats.length;
+                    budTotalAssigned = roundMoney(budTotalAssigned + gAssigned);
+                    budTotalAct = roundMoney(budTotalAct + gAct);
+                    budTotalDisp = roundMoney(budTotalDisp + gDisp);
                     html += `<tr class="bg-gray-50/70 hover:bg-gray-100/80 cursor-pointer transition-colors" onclick="ui.toggleCollapse('${gKey}')">
                         <td class="p-3 pl-4 text-xs font-bold text-gray-700 uppercase">
                             <span class="inline-flex items-center gap-2">
@@ -3207,7 +3213,13 @@
                         html += `<tr class="hover:bg-gray-50"><td class="p-4"><div class="font-medium text-gray-900">${escapeHtml(c.name)}</div>${metaHtml}</td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" onchange="app.updateAllocation('${month}', '${c.id}', this.value)" class="w-full border border-gray-300 rounded-lg py-1.5 px-2 text-right focus:ring-emerald-500 outline-none text-sm"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span onclick="if(${disp} < 0) app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})" class="px-3 py-1 rounded-full text-sm ${disp < 0 ? 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200' : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100')}">${formatCurrency(disp)}</span></td></tr>`;
                     });
                 });
-                document.getElementById('main-content').innerHTML = html + `</tbody></table></div></div>`;
+                const budFooterHtml = budTotalCats > 0 ? `<tfoot class="bg-gray-50 border-t-2 border-gray-200 text-xs font-bold text-gray-800"><tr>
+                    <td class="p-3.5 pl-4">Total sobres (${budTotalCats} líneas · ${budTotalGroups} grupos)</td>
+                    <td class="p-3.5 pr-4 text-right">${formatCurrency(budTotalAssigned)}</td>
+                    <td class="p-3.5 pr-4 text-right hidden md:table-cell text-gray-600">${formatCurrency(budTotalAct)}</td>
+                    <td class="p-3.5 pr-4 text-right ${budTotalDisp < 0 ? 'text-red-600' : 'text-emerald-700'}">${formatCurrency(budTotalDisp)}</td>
+                </tr></tfoot>` : '';
+                document.getElementById('main-content').innerHTML = html + `</tbody>${budFooterHtml}</table></div></div>`;
             },
             updateAllocation: (month, catId, valStr) => {
                 if(!store.data.allocations[month]) store.data.allocations[month] = {};
@@ -4076,10 +4088,44 @@
                         </div>
                         ${selectedCatChipsHtml}
                         ${isReadOnly ? '' : bulkBar}
-                        <div class="flex flex-wrap items-center justify-between text-[11px] text-gray-500 px-1 gap-2">
-                            <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length} movimientos${isReadOnly ? ' (solo lectura)' : ''}.</span>
-                            ${(!isReadOnly && txs.length > 0) ? `<button type="button" onclick="app.toggleSelectAllTx(${!allVisibleSelected})" class="text-indigo-600 hover:text-indigo-800 font-semibold">${allVisibleSelected ? 'Desmarcar todas' : 'Seleccionar todas (' + txs.length + ')'}</button>` : ''}
-                        </div>
+                        ${(() => {
+                            const baseCurr = currencyEngine.getBaseCurrency();
+                            let incCount = 0, incSum = 0, expCount = 0, expSum = 0, trCount = 0, trSum = 0, uncatCount = 0, clearedCount = 0;
+                            txs.forEach(t => {
+                                const isTr = t.type === 'transfer' && t.transferAccountId;
+                                const txCurr = currencyEngine.normalizeCode(t.currency || currencyEngine.getAccountCurrency(t.accountId));
+                                const amtBase = txCurr === baseCurr ? (Number(t.amount) || 0) : currencyEngine.toBase(Number(t.amount) || 0, txCurr, t.fxRateToBase);
+                                if (t.cleared) clearedCount++;
+                                if (isTr) {
+                                    trCount++;
+                                    trSum += Math.abs(amtBase);
+                                } else {
+                                    if (!t.categoryId) uncatCount++;
+                                    if (amtBase > 0) { incCount++; incSum += amtBase; }
+                                    else if (amtBase < 0) { expCount++; expSum += amtBase; }
+                                }
+                            });
+                            incSum = roundMoney(incSum);
+                            expSum = roundMoney(expSum);
+                            trSum = roundMoney(trSum);
+                            const netSum = roundMoney(incSum + expSum);
+                            const pendingCount = txs.length - clearedCount;
+                            app._lastTxSummary = { count: txs.length, allCount: allTxs.length, incCount, incSum, expCount, expSum, trCount, trSum, netSum, uncatCount, clearedCount, pendingCount, baseCurr };
+                            return `<div class="flex flex-wrap items-center justify-between text-[11px] text-gray-600 px-1 gap-2">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length}${isReadOnly ? ' (solo lectura)' : ''}</span>
+                                    ${txs.length > 0 ? `
+                                        <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium" title="Ingresos visibles (excl. transferencias)">Ingresos (${incCount}): <strong>+${formatCurrencyExact(incSum, baseCurr)}</strong></span>
+                                        <span class="px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 font-medium" title="Gastos visibles (excl. transferencias)">Gastos (${expCount}): <strong>${formatCurrencyExact(expSum, baseCurr)}</strong></span>
+                                        <span class="px-2 py-0.5 rounded-full border font-semibold ${netSum >= 0 ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-red-100 text-red-800 border-red-300'}" title="Subtotal neto visible (ingresos + gastos, sin transferencias internas)">Subtotal: <strong>${netSum >= 0 ? '+' : ''}${formatCurrencyExact(netSum, baseCurr)}</strong></span>
+                                        ${trCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200 font-medium" title="Transferencias internas (no afectan al subtotal)">⇄ ${trCount} (${formatCurrencyExact(trSum, baseCurr)})</span>` : ''}
+                                        ${uncatCount > 0 ? `<span class="px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 font-medium">Sin cat.: ${uncatCount}</span>` : ''}
+                                        <span class="px-2 py-0.5 rounded-full bg-gray-100 text-gray-600 border border-gray-200" title="Movimientos conciliados / pendientes">Conc.: ${clearedCount}/${txs.length}${pendingCount > 0 ? ` · Pend.: ${pendingCount}` : ''}</span>
+                                    ` : ''}
+                                </div>
+                                ${(!isReadOnly && txs.length > 0) ? `<button type="button" onclick="app.toggleSelectAllTx(${!allVisibleSelected})" class="text-indigo-600 hover:text-indigo-800 font-semibold whitespace-nowrap">${allVisibleSelected ? 'Desmarcar todas' : 'Seleccionar todas (' + txs.length + ')'}</button>` : ''}
+                            </div>`;
+                        })()}
                     </div>`;
 
                 const sortIcon = (col) => {
@@ -4143,7 +4189,18 @@
                         </tr>`; 
                     });
                 }
-                document.getElementById('main-content').innerHTML = html + `</tbody></table></div></div>`;
+                const txSum = app._lastTxSummary;
+                const txFooterHtml = (txSum && txSum.count > 0) ? `<tfoot class="bg-gray-50 border-t-2 border-gray-200 text-xs font-bold text-gray-800"><tr>
+                    <td colspan="${txColSpan - (isReadOnly ? 1 : 2)}" class="p-3.5 pl-4">
+                        Resumen (${txSum.count} líneas):
+                        <span class="font-normal text-emerald-700 ml-1">${txSum.incCount} ing. (+${formatCurrencyExact(txSum.incSum, txSum.baseCurr)})</span>
+                        · <span class="font-normal text-red-700">${txSum.expCount} gastos (${formatCurrencyExact(txSum.expSum, txSum.baseCurr)})</span>
+                        ${txSum.trCount > 0 ? `· <span class="font-normal text-sky-700">${txSum.trCount} ⇄</span>` : ''}
+                    </td>
+                    <td class="p-3.5 text-right whitespace-nowrap ${txSum.netSum >= 0 ? 'text-emerald-700' : 'text-red-600'}">${txSum.netSum >= 0 ? '+' : ''}${formatCurrencyExact(txSum.netSum, txSum.baseCurr)}</td>
+                    ${isReadOnly ? '' : '<td></td>'}
+                </tr></tfoot>` : '';
+                document.getElementById('main-content').innerHTML = html + `</tbody>${txFooterHtml}</table></div></div>`;
                 if (!txPeriodCollapsed) {
                     periodTimeline.bindBar({
                         idPrefix: 'tx',
@@ -7315,10 +7372,90 @@
                 const month = store.data?.settings?.currentMonth || getTodayLocalISO().slice(0, 7);
                 return `zerobudget_${view}_${month}_${getTodayLocalISO()}.${ext}`;
             },
+            _parseNum: (raw) => {
+                const s = String(raw || '').trim();
+                if (!s || /•/.test(s)) return NaN;
+                // Si hay aproximación ≈ en segunda línea, tomar el valor en divisa base
+                const eqMatch = s.match(/≈\s*([+\-]?\d[\d.\s]*,?\d*)/);
+                const src = eqMatch ? eqMatch[1] : s.split(/\s+/)[0];
+                const norm = src.replace(/\s+/g, '').replace(/\./g, '').replace(',', '.').replace(/[^0-9.\-+]/g, '');
+                if (!norm || norm === '-' || norm === '+') return NaN;
+                const val = parseFloat(norm);
+                return Number.isFinite(val) ? val : NaN;
+            },
+            buildSummary: (sheets) => {
+                const tab = store.data?.settings?.isAdmin ? (store.data?.settings?.activeTab || 'budget') : (app._userTab || 'overview');
+                const baseCurr = currencyEngine.getBaseCurrency();
+                const summaryRows = [['Métrica', 'Valor']];
+                summaryRows.push(['Vista', quickExportApp.getActiveViewLabel()]);
+                summaryRows.push(['Fecha exportación', getTodayLocalISO()]);
+
+                if (tab === 'transactions' && app._lastTxSummary) {
+                    const s = app._lastTxSummary;
+                    summaryRows.push(['Líneas visibles', String(s.count)]);
+                    summaryRows.push(['Total sin filtrar', String(s.allCount)]);
+                    summaryRows.push(['Ingresos (nº)', String(s.incCount)]);
+                    summaryRows.push(['Ingresos (subtotal)', formatCurrencyExact(s.incSum, s.baseCurr)]);
+                    summaryRows.push(['Gastos (nº)', String(s.expCount)]);
+                    summaryRows.push(['Gastos (subtotal)', formatCurrencyExact(s.expSum, s.baseCurr)]);
+                    summaryRows.push(['Subtotal neto (sin ⇄)', formatCurrencyExact(s.netSum, s.baseCurr)]);
+                    summaryRows.push(['Transferencias ⇄ (nº)', String(s.trCount)]);
+                    summaryRows.push(['Transferencias ⇄ (volumen)', formatCurrencyExact(s.trSum, s.baseCurr)]);
+                    summaryRows.push(['Sin categoría (nº)', String(s.uncatCount)]);
+                    summaryRows.push(['Conciliados', `${s.clearedCount} / ${s.count}`]);
+                    const html = `<div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-xs text-gray-700 space-y-1">
+                        <div class="font-bold text-emerald-900">Resumen en pantalla (${s.count} líneas)</div>
+                        <div class="flex flex-wrap gap-x-3 gap-y-1">
+                            <span class="text-emerald-700">Ingresos (${s.incCount}): <strong>+${formatCurrencyExact(s.incSum, s.baseCurr)}</strong></span>
+                            <span class="text-red-700">Gastos (${s.expCount}): <strong>${formatCurrencyExact(s.expSum, s.baseCurr)}</strong></span>
+                            <span class="${s.netSum >= 0 ? 'text-emerald-800' : 'text-red-800'} font-semibold">Subtotal: ${s.netSum >= 0 ? '+' : ''}${formatCurrencyExact(s.netSum, s.baseCurr)}</span>
+                            ${s.trCount > 0 ? `<span class="text-sky-700">⇄ ${s.trCount} (${formatCurrencyExact(s.trSum, s.baseCurr)})</span>` : ''}
+                            ${s.uncatCount > 0 ? `<span class="text-amber-800">Sin cat.: ${s.uncatCount}</span>` : ''}
+                            <span class="text-gray-600">Conc.: ${s.clearedCount}/${s.count}</span>
+                        </div>
+                    </div>`;
+                    return { rows: summaryRows, html };
+                }
+
+                // Resumen genérico para cualquier otra tabla en pantalla
+                const badges = [];
+                sheets.forEach(sh => {
+                    if (!sh.rows.length) return;
+                    const header = sh.rows[0].map(h => String(h || '').toLowerCase());
+                    const dataRows = sh.rows.slice(1).filter(r => !/^(total|resumen|subtotal)\b/i.test(String(r[0] || '').trim()));
+                    summaryRows.push([`${sh.name} — Líneas`, String(dataRows.length)]);
+                    let badge = `<strong>${escapeHtml(sh.name)}:</strong> ${dataRows.length} línea(s)`;
+                    const amtIdx = header.findIndex(h => /importe|disponible|saldo|neto|total|valor/.test(h));
+                    if (amtIdx >= 0 && dataRows.length > 0) {
+                        let sum = 0, pos = 0, neg = 0, parsed = 0;
+                        dataRows.forEach(r => {
+                            const v = quickExportApp._parseNum(r[amtIdx]);
+                            if (!isNaN(v)) {
+                                parsed++;
+                                sum += v;
+                                if (v > 0) pos++;
+                                else if (v < 0) neg++;
+                            }
+                        });
+                        if (parsed > 0) {
+                            sum = roundMoney(sum);
+                            summaryRows.push([`${sh.name} — Subtotal (${sh.rows[0][amtIdx]})`, formatCurrencyExact(sum, baseCurr)]);
+                            summaryRows.push([`${sh.name} — Positivos / Negativos`, `${pos} / ${neg}`]);
+                            badge += ` · Subtotal: <strong>${sum >= 0 ? '+' : ''}${formatCurrencyExact(sum, baseCurr)}</strong> (${pos} +, ${neg} −)`;
+                        }
+                    }
+                    badges.push(`<div>${badge}</div>`);
+                });
+                const html = badges.length > 0
+                    ? `<div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 text-xs text-gray-700 space-y-1"><div class="font-bold text-emerald-900">Resumen de tablas en pantalla</div>${badges.join('')}</div>`
+                    : '';
+                return { rows: summaryRows, html };
+            },
             openModal: () => {
                 const viewLabel = quickExportApp.getActiveViewLabel();
                 const sheets = quickExportApp.extractSheets();
                 const totalRows = sheets.reduce((s, sh) => s + sh.rows.length, 0);
+                const summary = quickExportApp.buildSummary(sheets);
                 const hiddenWarn = privacyMode.isHidden()
                     ? `<div class="bg-amber-50 border border-amber-200 text-amber-800 rounded-lg p-2.5 text-xs"><i class="fa-solid fa-eye-slash mr-1"></i>El <strong>modo privacidad</strong> está activo: los saldos se exportarán ocultos tal como aparecen en pantalla.</div>`
                     : '';
@@ -7328,6 +7465,7 @@
                             <span>Vista actual: <strong class="text-gray-900">${escapeHtml(viewLabel)}</strong></span>
                             <span>${sheets.length > 0 ? `<strong>${sheets.length}</strong> tabla(s) · <strong>${totalRows}</strong> fila(s)` : 'Solo vista gráfica / impresión'}</span>
                         </div>
+                        ${summary.html}
                         ${hiddenWarn}
                         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             <button type="button" onclick="quickExportApp.exportExcel()" class="border-2 border-emerald-200 bg-emerald-50 hover:bg-emerald-100 hover:border-emerald-400 rounded-xl p-4 flex flex-col items-center gap-2 transition cursor-pointer">
@@ -7346,7 +7484,7 @@
                                 <span class="text-[11px] text-gray-600">Vista limpia</span>
                             </button>
                         </div>
-                        <p class="text-[11px] text-gray-400 text-center">Exporta los datos visibles actualmente en pantalla respetando filtros, orden y periodo activo.</p>
+                        <p class="text-[11px] text-gray-400 text-center">Incluye automáticamente una hoja/bloque de <strong>Resumen</strong> con totales, líneas y recuento de ingresos, gastos y transferencias.</p>
                     </div>`;
                 const footer = `<button type="button" onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cerrar</button>`;
                 ui.showModal(`Exportar «${viewLabel}»`, body, footer, 'max-w-lg');
@@ -7360,10 +7498,11 @@
                     return;
                 }
                 try {
+                    const summary = quickExportApp.buildSummary(sheets);
+                    const allSheets = [{ name: 'Resumen', rows: summary.rows }, ...sheets];
                     const wb = XLSX.utils.book_new();
-                    sheets.forEach(sh => {
+                    allSheets.forEach(sh => {
                         const ws = XLSX.utils.aoa_to_sheet(sh.rows);
-                        // Ajuste automático orientativo de ancho de columna
                         const maxCols = Math.max(...sh.rows.map(r => r.length));
                         ws['!cols'] = Array.from({ length: maxCols }, (_, c) => {
                             const maxLen = sh.rows.reduce((m, r) => Math.max(m, String(r[c] ?? '').length), 8);
@@ -7374,7 +7513,7 @@
                     XLSX.writeFile(wb, quickExportApp._buildFilename('xlsx'));
                     const totalRows = sheets.reduce((s, sh) => s + sh.rows.length, 0);
                     ui.closeModal();
-                    ui.showToast(`Excel exportado (${sheets.length} hoja${sheets.length > 1 ? 's' : ''}, ${totalRows} filas)`, 'success');
+                    ui.showToast(`Excel exportado (${allSheets.length} hojas con Resumen, ${totalRows} filas)`, 'success');
                 } catch (e) {
                     console.error('Error exportando Excel:', e);
                     ui.showToast('Error al generar el archivo Excel', 'error');
@@ -7383,14 +7522,16 @@
             exportCSV: () => {
                 const sheets = quickExportApp.extractSheets();
                 if (!sheets.length) return ui.showToast('No hay datos visibles para exportar a CSV. Prueba PDF / Imprimir.', 'info');
+                const summary = quickExportApp.buildSummary(sheets);
+                const allSheets = [{ name: 'Resumen', rows: summary.rows }, ...sheets];
                 const esc = (v) => {
                     const s = String(v ?? '').replace(/"/g, '""');
                     return /[;"\n\r]/.test(s) ? `"${s}"` : s;
                 };
                 const lines = [];
-                sheets.forEach((sh, idx) => {
+                allSheets.forEach((sh, idx) => {
                     if (idx > 0) lines.push('');
-                    if (sheets.length > 1) lines.push(esc(`=== ${sh.name} ===`));
+                    lines.push(esc(`=== ${sh.name} ===`));
                     sh.rows.forEach(r => lines.push(r.map(esc).join(';')));
                 });
                 const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
@@ -7599,15 +7740,15 @@
                                 </ol>
                             </div>
                             <div class="bg-white border rounded-xl p-4 space-y-1.5">
-                                <h4 class="font-bold text-gray-800"><i class="fa-solid fa-file-export text-emerald-600 mr-1.5"></i>Exportación rápida de pantalla (Excel / CSV / PDF)</h4>
-                                <p class="text-gray-600">Pulsa el icono de <strong>exportar</strong> en la barra superior (disponible tanto en <strong>Modo Usuario</strong> como en <strong>Modo Admin</strong>) para descargar al instante lo que ves en pantalla en formato <strong>Excel (.xlsx)</strong> (una hoja por tabla visible), <strong>CSV (.csv UTF-8)</strong> o <strong>PDF / Imprimir</strong> (vista limpia sin menús). Respeta filtros, orden y periodo activo; en pantallas con campos editables como <em>Presupuesto</em> recoge los valores actuales.</p>
+                                <h4 class="font-bold text-gray-800"><i class="fa-solid fa-file-export text-emerald-600 mr-1.5"></i>Resúmenes de tabla y Exportación rápida (Excel / CSV / PDF)</h4>
+                                <p class="text-gray-600">Las tablas en pantalla incluyen un <strong>resumen en vivo</strong> con el número de líneas, subtotal de importe, recuento de <strong>ingresos, gastos, transferencias ⇄</strong>, sin categoría y conciliados (en <em>Transacciones</em>, tanto en Modo Usuario como Admin, y fila de totales en <em>Presupuesto</em>). Pulsa el icono de <strong>exportar</strong> en la barra superior para descargar lo que ves en pantalla en <strong>Excel (.xlsx)</strong>, <strong>CSV (.csv UTF-8)</strong> o <strong>PDF / Imprimir</strong>, incluyendo automáticamente una hoja/bloque de <strong>Resumen</strong>.</p>
                             </div>
                         </div>`;
                 } else if (section === 'patrimonio') {
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.3)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.4)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -7651,7 +7792,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.3</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.4</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -7659,7 +7800,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.3)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.4)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
