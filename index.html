@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.1</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.2</span>
                 </h1>
             </div>
             
@@ -199,7 +199,165 @@
             mortgage: 'Hipoteca'
         };
         const isDebtAccountType = (type) => type === 'credit' || type === 'loan' || type === 'mortgage';
-        const isInvestmentAccountType = (type) => type === 'investment' || type === 'crypto';
+        const isInvestmentAccountType = (type) => type === 'investment' || type === 'crypto' || type === 'saving';
+        const supportsAutoInterest = (type) => type === 'saving' || type === 'crypto';
+
+        // --- MOTOR DE INTERESES AUTOMÁTICOS (Ahorro · Lending · Staking) ---
+        const INTEREST_FREQ_LABELS = {
+            daily: 'Diario',
+            monthly: 'Mensual',
+            quarterly: 'Trimestral',
+            annual: 'Anual',
+            custom: 'Personalizado'
+        };
+        const interestEngine = {
+            periodsPerYear: (freq, customDays = 30) => {
+                if (freq === 'daily') return 365;
+                if (freq === 'monthly') return 12;
+                if (freq === 'quarterly') return 4;
+                if (freq === 'annual') return 1;
+                if (freq === 'custom') return 365 / Math.max(1, Number(customDays) || 30);
+                return 12;
+            },
+            formatFreq: (interest) => {
+                if (!interest) return '';
+                if (interest.freq === 'custom') return `Cada ${Math.max(1, Number(interest.customDays) || 30)} días`;
+                return INTEREST_FREQ_LABELS[interest.freq] || 'Mensual';
+            },
+            roundNative: (val, curr) => {
+                if (currencyEngine.isCrypto(curr)) return Math.round(val * 1e8) / 1e8;
+                return roundMoney(val);
+            },
+            computePayout: (account, balanceNative = null) => {
+                const cfg = account?.interest;
+                if (!cfg || !cfg.enabled) return 0;
+                const rate = Number(cfg.ratePct) || 0;
+                if (rate <= 0) return 0;
+                const curr = currencyEngine.getAccountCurrency(account);
+                const bal = balanceNative !== null ? Number(balanceNative) : engine.getAccountBalanceNative(account.id);
+                if (!bal || bal <= 0) return 0;
+                const perYear = interestEngine.periodsPerYear(cfg.freq, cfg.customDays);
+                return interestEngine.roundNative(bal * (rate / 100) / perYear, curr);
+            },
+            advanceDate: (dateStr, freq, customDays = 30) => {
+                const dt = parseLocalDate(dateStr);
+                if (!dt) return getTodayLocalISO();
+                const d = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+                if (freq === 'daily') {
+                    d.setDate(d.getDate() + 1);
+                } else if (freq === 'monthly') {
+                    const origDay = d.getDate();
+                    d.setDate(1);
+                    d.setMonth(d.getMonth() + 1);
+                    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+                    d.setDate(Math.min(origDay, lastDay));
+                } else if (freq === 'quarterly') {
+                    const origDay = d.getDate();
+                    d.setDate(1);
+                    d.setMonth(d.getMonth() + 3);
+                    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+                    d.setDate(Math.min(origDay, lastDay));
+                } else if (freq === 'annual') {
+                    const origDay = d.getDate();
+                    d.setDate(1);
+                    d.setFullYear(d.getFullYear() + 1);
+                    const lastDay = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+                    d.setDate(Math.min(origDay, lastDay));
+                } else {
+                    d.setDate(d.getDate() + Math.max(1, Number(customDays) || 30));
+                }
+                return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+            },
+            getDefaultIncomeCategoryId: () => {
+                const cats = store.data?.categories || [];
+                const found = cats.find(c => engine.isIncomeCategory(c) && engine.normalizePayee(c.name) === 'intereses');
+                return found ? found.id : null;
+            },
+            getDueCount: (upToDate = null) => {
+                const limit = upToDate || getTodayLocalISO();
+                let count = 0;
+                (store.data?.accounts || []).forEach(a => {
+                    if (!supportsAutoInterest(a.type) || !a.interest?.enabled || !(Number(a.interest.ratePct) > 0) || !a.interest.nextDate) return;
+                    if (a.interest.nextDate <= limit) count++;
+                });
+                return count;
+            },
+            getActiveCount: () => {
+                return (store.data?.accounts || []).filter(a => supportsAutoInterest(a.type) && a.interest?.enabled && Number(a.interest.ratePct) > 0).length;
+            },
+            processDue: (opts = {}) => {
+                const { silent = false, upToDate = null } = opts;
+                if (!store.data || !Array.isArray(store.data.accounts)) return { count: 0, accountsAffected: 0 };
+                const limit = upToDate || getTodayLocalISO();
+                const defaultCatId = interestEngine.getDefaultIncomeCategoryId();
+                const author = getFamilyAuthor() || undefined;
+                let createdCount = 0;
+                let accountsAffected = 0;
+                let dirty = false;
+
+                store.data.accounts.forEach(a => {
+                    if (!supportsAutoInterest(a.type)) return;
+                    const cfg = a.interest;
+                    if (!cfg || !cfg.enabled || !(Number(cfg.ratePct) > 0) || !cfg.nextDate) return;
+
+                    const curr = currencyEngine.getAccountCurrency(a);
+                    const isCryptoAcc = a.type === 'crypto' || currencyEngine.isCrypto(curr);
+                    const catId = (cfg.categoryId && (store.data.categories || []).some(c => c.id === cfg.categoryId)) ? cfg.categoryId : defaultCatId;
+                    let accCreated = 0;
+                    let safety = 0;
+
+                    while (cfg.nextDate && cfg.nextDate <= limit && safety < 370) {
+                        safety++;
+                        const payDate = cfg.nextDate;
+                        const alreadyExists = (store.data.transactions || []).some(t => t.autoInterest && t.accountId === a.id && t.date === payDate);
+                        if (!alreadyExists) {
+                            const amount = interestEngine.computePayout(a);
+                            const minThreshold = isCryptoAcc ? 1e-8 : 0.01;
+                            if (amount >= minThreshold) {
+                                const label = isCryptoAcc ? 'Staking/Lending' : 'Intereses';
+                                const payee = `${label} ${a.name} (${cfg.ratePct}% anual)`;
+                                store.data.transactions.push({
+                                    id: generateId(),
+                                    date: payDate,
+                                    payee,
+                                    type: 'standard',
+                                    categoryId: catId,
+                                    accountId: a.id,
+                                    currency: curr,
+                                    amount,
+                                    hash: engine.computeTxHash(payDate, amount, payee, a.id),
+                                    cleared: true,
+                                    autoInterest: true,
+                                    author
+                                });
+                                engine.invalidateCache();
+                                createdCount++;
+                                accCreated++;
+                                dirty = true;
+                            }
+                        }
+                        cfg.lastPaidDate = payDate;
+                        cfg.nextDate = interestEngine.advanceDate(payDate, cfg.freq, cfg.customDays);
+                        dirty = true;
+                    }
+                    if (accCreated > 0) accountsAffected++;
+                });
+
+                if (dirty) {
+                    store.touch();
+                    store.save();
+                }
+                if (!silent) {
+                    if (createdCount > 0) {
+                        app.render();
+                        ui.showToast(`Se generaron ${createdCount} abono(s) de intereses en ${accountsAffected} cuenta(s)`, 'success');
+                    } else {
+                        ui.showToast('No hay intereses pendientes de abono hasta hoy', 'info');
+                    }
+                }
+                return { count: createdCount, accountsAffected };
+            }
+        };
 
         // --- MOTOR MULTIDIVISA Y CRIPTOMONEDAS (Fase 1, v0.8.1) ---
         const currencyEngine = {
@@ -500,6 +658,15 @@
         const getPrevMonthString = (monthStr) => {
             const [y, m] = monthStr.split('-').map(Number);
             return getMonthString(new Date(y, m - 2, 1));
+        };
+        const getNextMonthString = (monthStr) => {
+            const [y, m] = monthStr.split('-').map(Number);
+            return getMonthString(new Date(y, m, 1));
+        };
+        const getLastDayOfMonth = (monthStr) => {
+            const [y, m] = monthStr.split('-').map(Number);
+            const last = new Date(y, m, 0).getDate();
+            return `${y}-${String(m).padStart(2, '0')}-${String(last).padStart(2, '0')}`;
         };
         const getTodayLocalISO = () => {
             const now = new Date();
@@ -2235,6 +2402,12 @@
                         if (c.targetDate === undefined) c.targetDate = null;
                     });
                     engine.ensureIncomeGroup();
+                    if (store.data.settings.isAdmin) {
+                        const res = interestEngine.processDue({ silent: true });
+                        if (res.count > 0) {
+                            setTimeout(() => ui.showToast(`${res.count} abono(s) automático(s) de intereses/staking registrados`, 'success'), 400);
+                        }
+                    }
                     document.getElementById('mode-toggle').checked = !!store.data.settings.isAdmin;
                 }
             },
@@ -2959,6 +3132,7 @@
                             <div class="flex flex-wrap sm:flex-col lg:flex-row items-stretch sm:items-end lg:items-center gap-2 shrink-0 w-full sm:w-auto">
                                 ${hist.monthsUsed >= 1 ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-4 py-2 rounded-lg text-white text-xs font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
                                 <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
+                                <button type="button" onclick="monthCloseApp.openWizard()" class="bg-indigo-600 hover:bg-indigo-700 border border-white/20 px-4 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-2 transition-colors justify-center whitespace-nowrap shadow-sm" title="Asistente paso a paso para cerrar el mes, cuadrar saldos reales y empezar el nuevo periodo"><i class="fa-solid fa-calendar-check"></i> Cierre mensual</button>
                             </div>
                         </div>
 
@@ -4086,19 +4260,26 @@
                     const typeLabel = ACCOUNT_TYPE_LABELS[a.type] || 'Otra';
                     const badgeCls = currencyEngine.isCrypto(curr) ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-700';
                     const currBadge = isForeign ? `<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeCls}">${escapeHtml(curr)}</span>` : `<span class="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">${escapeHtml(curr)}</span>`;
+                    const intCfg = a.interest;
+                    const intBadge = (supportsAutoInterest(a.type) && intCfg?.enabled && Number(intCfg.ratePct) > 0)
+                        ? `<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${a.type === 'crypto' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}" title="Próximo abono: ${escapeHtml(intCfg.nextDate || '—')}"><i class="fa-solid fa-percent text-[9px] mr-0.5"></i>${intCfg.ratePct}% · ${escapeHtml(interestEngine.formatFreq(intCfg))}${intCfg.nextDate ? ` · Próx. ${escapeHtml(intCfg.nextDate)}` : ''}</span>`
+                        : '';
                     const balHtml = isForeign
                         ? `<div class="text-right"><div class="text-xl font-bold ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : ''}">${formatCurrencyExact(bNative, curr)}</div><div class="text-[11px] ${missingRate ? 'text-amber-600 font-medium' : 'text-gray-400'}">≈ ${formatCurrency(bBase, baseCurr)}${missingRate ? ' · sin tipo de cambio' : ''}</div></div>`
                         : `<div class="text-xl font-bold ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : ''}">${formatCurrency(bBase, baseCurr)}</div>`;
-                    return `<div class="p-5 flex justify-between items-center group hover:bg-gray-50 transition-colors"><div><div class="font-medium flex items-center flex-wrap">${escapeHtml(a.name)}${currBadge}</div><div class="text-xs text-gray-500">${typeLabel}</div></div><div class="flex items-center gap-4">${balHtml}<button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
+                    return `<div class="p-5 flex justify-between items-center group hover:bg-gray-50 transition-colors"><div><div class="font-medium flex items-center flex-wrap gap-y-1">${escapeHtml(a.name)}${currBadge}${intBadge}</div><div class="text-xs text-gray-500">${typeLabel}</div></div><div class="flex items-center gap-4">${balHtml}<button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
                 }).join('');
                 const patrimonioNeto = roundMoney(liq + inv + debt);
                 const hasForeign = currencyEngine.getActiveForeignCodes().length > 0;
+                const activeIntCount = interestEngine.getActiveCount();
+                const dueIntCount = interestEngine.getDueCount();
 
                 document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto space-y-6 pb-20">
                     <div class="sticky-bar">
                         <div class="flex flex-wrap justify-between items-center gap-2">
                             <h2 class="text-lg font-bold text-gray-800">Cuentas Operativas, Inversión y Deuda</h2>
-                            <div class="flex items-center gap-2">
+                            <div class="flex flex-wrap items-center gap-2">
+                                ${activeIntCount > 0 ? `<button onclick="interestEngine.processDue({ silent: false })" class="${dueIntCount > 0 ? 'bg-emerald-600 hover:bg-emerald-700 text-white' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200'} px-3 py-2 rounded-lg text-sm font-medium transition"><i class="fa-solid fa-percent mr-1.5"></i>Procesar intereses${dueIntCount > 0 ? ` (${dueIntCount})` : ''}</button>` : ''}
                                 ${hasForeign ? `<button onclick="currencyEngine.refreshAllRates()" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 px-3 py-2 rounded-lg text-sm font-medium transition"><i class="fa-solid fa-arrows-rotate mr-1.5"></i>Actualizar cambios</button>` : ''}
                                 <button onclick="settingsApp.openAccountModal()" class="bg-gray-800 hover:bg-gray-900 text-white px-4 py-2 rounded-lg text-sm"><i class="fa-solid fa-plus mr-2"></i>Nueva Cuenta</button>
                             </div>
@@ -4113,7 +4294,7 @@
                             </div>
                             <div class="flex flex-wrap items-center gap-4 text-xs font-bold">
                                 <span class="text-gray-600 uppercase">Liquidez: <span class="text-emerald-600">${formatCurrency(liq)}</span></span>
-                                ${inv !== 0 ? `<span class="text-gray-600 uppercase">Inversión/Cripto: <span class="text-indigo-600">${formatCurrency(inv)}</span></span>` : ''}
+                                ${inv !== 0 ? `<span class="text-gray-600 uppercase">Inversión/Ahorro/Cripto: <span class="text-indigo-600">${formatCurrency(inv)}</span></span>` : ''}
                                 <span class="text-gray-600 uppercase">Deuda: <span class="text-red-600">${formatCurrency(debt)}</span></span>
                                 <span class="text-gray-800 uppercase bg-white border border-gray-200 px-2.5 py-0.5 rounded-full">Patrimonio: <span class="${patrimonioNeto >= 0 ? 'text-emerald-600' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</span></span>
                             </div>
@@ -4216,7 +4397,10 @@
                                     <i class="fa-solid fa-clock-rotate-left text-indigo-500"></i>Historial de Revisiones
                                     <span class="text-xs font-normal text-gray-400">(${allReviews.length})</span>
                                 </button>
-                                <button onclick="reviewApp.openWizard()" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold">+ Nueva revisión</button>
+                                <div class="flex items-center gap-3">
+                                    <button type="button" onclick="monthCloseApp.openWizard()" class="text-xs text-emerald-700 hover:text-emerald-900 font-semibold"><i class="fa-solid fa-calendar-check mr-1"></i>Cierre mensual</button>
+                                    <button onclick="reviewApp.openWizard()" class="text-xs text-indigo-600 hover:text-indigo-800 font-semibold">+ Nueva revisión</button>
+                                </div>
                             </div>
                             ${revCollapsed ? '' : `<div class="p-5">${reviewRows}</div>`}
                         </div>
@@ -6081,25 +6265,40 @@
                 const a = accId ? store.data.accounts.find(x => x.id === accId) : { name: '', type: 'checking', currency: baseCurr };
                 const isEdit = !!accId;
                 const accCurr = currencyEngine.getAccountCurrency(a);
-                
+                const showInt = supportsAutoInterest(a.type);
+                const intCfg = a.interest || {
+                    enabled: false,
+                    ratePct: '',
+                    freq: 'monthly',
+                    customDays: 30,
+                    nextDate: interestEngine.advanceDate(getTodayLocalISO(), 'monthly'),
+                    categoryId: interestEngine.getDefaultIncomeCategoryId() || ''
+                };
+                const defaultCatId = intCfg.categoryId || interestEngine.getDefaultIncomeCategoryId() || '';
+                const incCatOpts = engine.buildGroupedCategoryOptions(defaultCatId, {
+                    emptyLabel: '— Sin categoría (directo a Disponible) —',
+                    filterFn: (c) => engine.isIncomeCategory(c)
+                });
+                const curBal = isEdit ? engine.getAccountBalanceNative(a.id) : 0;
+
                 const body = `
                     <div class="space-y-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">Nombre de la Cuenta</label>
-                            <input type="text" id="acc-name" value="${escapeHtml(a.name)}" placeholder="Ej. BBVA Nómina, Revolut USD, Ledger BTC, Hipoteca..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border">
+                            <input type="text" id="acc-name" value="${escapeHtml(a.name)}" placeholder="Ej. BBVA Nómina, Cuenta Remunerada, Staking ETH..." class="w-full border-gray-300 rounded-lg shadow-sm p-2 border">
                         </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Tipo de Cuenta</label>
-                                <select id="acc-type" class="w-full border-gray-300 rounded-lg shadow-sm p-2 border bg-white">
+                                <select id="acc-type" onchange="settingsApp.toggleAccountInterestUI()" class="w-full border-gray-300 rounded-lg shadow-sm p-2 border bg-white">
                                     <optgroup label="Operativas y Liquidez">
                                         <option value="checking" ${a.type === 'checking' ? 'selected' : ''}>Corriente (Cheques / Nómina)</option>
-                                        <option value="saving" ${a.type === 'saving' ? 'selected' : ''}>Ahorro (Hucha)</option>
                                         <option value="cash" ${a.type === 'cash' ? 'selected' : ''}>Efectivo (Bolsillo)</option>
                                     </optgroup>
-                                    <optgroup label="Inversión y Cripto">
+                                    <optgroup label="Inversión, Ahorro y Cripto">
+                                        <option value="saving" ${a.type === 'saving' ? 'selected' : ''}>Ahorro (Remunerada / Hucha)</option>
                                         <option value="investment" ${a.type === 'investment' ? 'selected' : ''}>Inversión / Bróker</option>
-                                        <option value="crypto" ${a.type === 'crypto' ? 'selected' : ''}>Cripto / Wallet</option>
+                                        <option value="crypto" ${a.type === 'crypto' ? 'selected' : ''}>Cripto / Wallet (Lending / Staking)</option>
                                     </optgroup>
                                     <optgroup label="Deuda y Pasivos">
                                         <option value="credit" ${a.type === 'credit' ? 'selected' : ''}>Tarjeta de Crédito</option>
@@ -6110,12 +6309,51 @@
                             </div>
                             <div>
                                 <label class="block text-sm font-medium text-gray-700 mb-1">Divisa / Cripto</label>
-                                <select id="acc-currency" class="w-full border-gray-300 rounded-lg shadow-sm p-2 border bg-white">
+                                <select id="acc-currency" onchange="settingsApp.updateAccountInterestPreview(${curBal})" class="w-full border-gray-300 rounded-lg shadow-sm p-2 border bg-white">
                                     ${currencyEngine.buildCurrencyOptions(accCurr)}
                                 </select>
                             </div>
                         </div>
-                        <p class="text-[11px] text-gray-400">Si eliges una divisa distinta a <strong>${escapeHtml(baseCurr)}</strong>, los totales patrimoniales se convertirán usando el tipo de cambio en Ajustes › Multidivisa y Criptomonedas.</p>
+
+                        <div id="acc-interest-box" class="${showInt ? '' : 'hidden'} bg-emerald-50/60 border border-emerald-200 rounded-xl p-3.5 space-y-3">
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" id="acc-int-enabled" ${intCfg.enabled ? 'checked' : ''} onchange="settingsApp.toggleAccountInterestUI(); settingsApp.updateAccountInterestPreview(${curBal});" class="rounded text-emerald-600 focus:ring-emerald-500">
+                                <span class="text-xs font-bold text-emerald-900"><i class="fa-solid fa-percent mr-1 text-emerald-600"></i>Automatizar intereses / lending / staking</span>
+                            </label>
+                            <div id="acc-interest-fields" class="${intCfg.enabled ? '' : 'hidden'} space-y-2.5">
+                                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                                    <div>
+                                        <label class="block text-[11px] font-medium text-gray-600 mb-1">% anual fijo (TIN/APY)</label>
+                                        <input type="number" step="0.01" min="0" id="acc-int-rate" value="${intCfg.ratePct !== '' && intCfg.ratePct !== undefined ? intCfg.ratePct : ''}" placeholder="3.50" oninput="settingsApp.updateAccountInterestPreview(${curBal})" class="w-full border border-gray-300 rounded-lg p-1.5 text-sm bg-white text-right">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-medium text-gray-600 mb-1">Frecuencia de abono</label>
+                                        <select id="acc-int-freq" onchange="settingsApp.toggleAccountInterestUI(); settingsApp.updateAccountInterestPreview(${curBal});" class="w-full border border-gray-300 rounded-lg p-1.5 text-sm bg-white">
+                                            <option value="daily" ${intCfg.freq === 'daily' ? 'selected' : ''}>Diaria</option>
+                                            <option value="monthly" ${!intCfg.freq || intCfg.freq === 'monthly' ? 'selected' : ''}>Mensual</option>
+                                            <option value="quarterly" ${intCfg.freq === 'quarterly' ? 'selected' : ''}>Trimestral</option>
+                                            <option value="annual" ${intCfg.freq === 'annual' ? 'selected' : ''}>Anual</option>
+                                            <option value="custom" ${intCfg.freq === 'custom' ? 'selected' : ''}>Personalizada (días)</option>
+                                        </select>
+                                    </div>
+                                    <div id="acc-int-custom-wrap" class="${intCfg.freq === 'custom' ? '' : 'hidden'}">
+                                        <label class="block text-[11px] font-medium text-gray-600 mb-1">Cada (días)</label>
+                                        <input type="number" step="1" min="1" id="acc-int-days" value="${Number(intCfg.customDays) || 30}" oninput="settingsApp.updateAccountInterestPreview(${curBal})" class="w-full border border-gray-300 rounded-lg p-1.5 text-sm bg-white text-right">
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-medium text-gray-600 mb-1">Próximo abono</label>
+                                        <input type="date" id="acc-int-next" value="${escapeHtml(intCfg.nextDate || getTodayLocalISO())}" class="w-full border border-gray-300 rounded-lg p-1.5 text-sm bg-white">
+                                    </div>
+                                </div>
+                                <div>
+                                    <label class="block text-[11px] font-medium text-gray-600 mb-1">Categoría de ingreso</label>
+                                    <select id="acc-int-cat" class="w-full border border-gray-300 rounded-lg p-1.5 text-xs bg-white">${incCatOpts}</select>
+                                </div>
+                                <div id="acc-int-preview" class="text-[11px] text-emerald-800 bg-white/80 border border-emerald-200 rounded-lg px-2.5 py-1.5"></div>
+                            </div>
+                        </div>
+
+                        <p class="text-[11px] text-gray-400">Las cuentas de <strong>Ahorro</strong> se contabilizan como <strong>Inversión</strong> (no Liquidez) en toda la app. Si eliges una divisa distinta a <strong>${escapeHtml(baseCurr)}</strong>, se convertirá usando los tipos de Ajustes › Multidivisa y Criptomonedas.</p>
                         <input type="hidden" id="acc-id" value="${accId || ''}">
                     </div>
                 `;
@@ -6124,6 +6362,37 @@
                     <button onclick="settingsApp.saveAccount()" class="px-4 py-2 text-sm font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700">Guardar</button>
                 `;
                 ui.showModal(isEdit ? 'Editar Cuenta' : 'Nueva Cuenta', body, footer);
+                settingsApp.updateAccountInterestPreview(curBal);
+            },
+            toggleAccountInterestUI: () => {
+                const type = document.getElementById('acc-type')?.value;
+                const box = document.getElementById('acc-interest-box');
+                const enabled = !!document.getElementById('acc-int-enabled')?.checked;
+                const fields = document.getElementById('acc-interest-fields');
+                const freq = document.getElementById('acc-int-freq')?.value;
+                const customWrap = document.getElementById('acc-int-custom-wrap');
+                if (box) box.classList.toggle('hidden', !supportsAutoInterest(type));
+                if (fields) fields.classList.toggle('hidden', !enabled);
+                if (customWrap) customWrap.classList.toggle('hidden', freq !== 'custom');
+            },
+            updateAccountInterestPreview: (curBal = 0) => {
+                const el = document.getElementById('acc-int-preview');
+                if (!el) return;
+                const enabled = !!document.getElementById('acc-int-enabled')?.checked;
+                const rate = parseFloat(document.getElementById('acc-int-rate')?.value) || 0;
+                const freq = document.getElementById('acc-int-freq')?.value || 'monthly';
+                const customDays = Math.max(1, parseInt(document.getElementById('acc-int-days')?.value, 10) || 30);
+                const curr = currencyEngine.normalizeCode(document.getElementById('acc-currency')?.value || currencyEngine.getBaseCurrency());
+                if (!enabled || rate <= 0) {
+                    el.innerHTML = 'Activa la opción y define un % anual mayor que 0 para calcular el abono estimado.';
+                    return;
+                }
+                const perYear = interestEngine.periodsPerYear(freq, customDays);
+                const est = interestEngine.roundNative(Math.max(0, Number(curBal) || 0) * (rate / 100) / perYear, curr);
+                const freqTxt = freq === 'custom' ? `cada ${customDays} días` : (INTEREST_FREQ_LABELS[freq] || freq).toLowerCase();
+                el.innerHTML = curBal > 0
+                    ? `Abono estimado sobre saldo actual (<strong>${formatCurrencyExact(curBal, curr)}</strong>): <strong>+${formatCurrencyExact(est, curr)}</strong> (${freqTxt}).`
+                    : `Cuando esta cuenta tenga saldo positivo, se abonará automáticamente <strong>${rate}% anual</strong> repartido ${freqTxt}.`;
             },
             saveAccount: () => {
                 const id = document.getElementById('acc-id').value;
@@ -6133,11 +6402,34 @@
                 
                 if(!name) return ui.showToast("El nombre es obligatorio", "error");
 
+                let interest = null;
+                if (supportsAutoInterest(type) && document.getElementById('acc-int-enabled')?.checked) {
+                    const ratePct = parseFloat(document.getElementById('acc-int-rate')?.value);
+                    if (isNaN(ratePct) || ratePct <= 0) {
+                        return ui.showToast("Introduce un % anual válido mayor que 0", "error");
+                    }
+                    const freq = document.getElementById('acc-int-freq')?.value || 'monthly';
+                    const customDays = Math.max(1, parseInt(document.getElementById('acc-int-days')?.value, 10) || 30);
+                    const nextDate = document.getElementById('acc-int-next')?.value || getTodayLocalISO();
+                    const categoryId = document.getElementById('acc-int-cat')?.value || null;
+                    const existingAcc = id ? store.data.accounts.find(a => a.id === id) : null;
+                    interest = {
+                        enabled: true,
+                        ratePct: Math.round(ratePct * 10000) / 10000,
+                        freq,
+                        customDays,
+                        nextDate,
+                        lastPaidDate: existingAcc?.interest?.lastPaidDate || null,
+                        categoryId
+                    };
+                }
+
                 if (id) {
                     const acc = store.data.accounts.find(a => a.id === id);
                     acc.name = name; acc.type = type; acc.currency = currency;
+                    acc.interest = interest;
                 } else {
-                    store.data.accounts.push({ id: generateId(), name, type, currency });
+                    store.data.accounts.push({ id: generateId(), name, type, currency, interest });
                 }
                 store.save(); ui.closeModal(); app.render(); ui.showToast("Cuenta guardada", "success");
             },
@@ -6342,6 +6634,526 @@
             }
         };
 
+        // --- SUBMODULE: ASISTENTE DE CIERRE MENSUAL / NUEVO PERIODO ---
+        const monthCloseApp = {
+            _step: 1,
+            _mode: 'keep', // 'keep' | 'fresh'
+            _closingMonth: '',
+            _newMonth: '',
+            _realBalances: {}, // accId -> string input (empty = sin cambios / usa saldo registrado)
+            _sweepFlags: {},   // catId -> boolean (true = dejar disponible en 0 en el nuevo mes)
+            _expectedIncome: '',
+            _clearAll: true,
+            _clearReviews: false,
+            _saveSnapshot: true,
+            _exportBackup: true,
+            _autoAssign: false,
+            _note: '',
+
+            openWizard: (step = null) => {
+                if (step === null) {
+                    const cur = store.data.settings.currentMonth || getMonthString(new Date());
+                    monthCloseApp._step = 1;
+                    monthCloseApp._mode = 'keep';
+                    monthCloseApp._closingMonth = cur;
+                    monthCloseApp._newMonth = getNextMonthString(cur);
+                    monthCloseApp._realBalances = {};
+                    monthCloseApp._sweepFlags = {};
+                    monthCloseApp._expectedIncome = '';
+                    monthCloseApp._clearAll = true;
+                    monthCloseApp._clearReviews = false;
+                    monthCloseApp._saveSnapshot = true;
+                    monthCloseApp._exportBackup = true;
+                    monthCloseApp._autoAssign = false;
+                    monthCloseApp._note = '';
+                    monthCloseApp._initDefaultSweeps();
+                } else {
+                    monthCloseApp._step = step;
+                }
+                monthCloseApp.renderStep();
+            },
+
+            _initDefaultSweeps: () => {
+                monthCloseApp._sweepFlags = {};
+                const cm = monthCloseApp._closingMonth;
+                (store.data.categories || []).forEach(c => {
+                    if (engine.isIncomeCategory(c)) return;
+                    const disp = engine.getCategoryAvailable(c.id, cm);
+                    if (Math.abs(disp) < 0.005) return;
+                    // Por defecto: cubrir negativos y liberar sobrantes variables sin fecha objetivo
+                    const isGoal = !!(c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-'));
+                    if (disp < 0) monthCloseApp._sweepFlags[c.id] = true;
+                    else if (!isGoal && c.type === 'variable') monthCloseApp._sweepFlags[c.id] = true;
+                    else monthCloseApp._sweepFlags[c.id] = false;
+                });
+            },
+
+            setMode: (mode) => {
+                monthCloseApp._mode = mode === 'fresh' ? 'fresh' : 'keep';
+                if (monthCloseApp._mode === 'fresh') monthCloseApp._exportBackup = true;
+                monthCloseApp.renderStep();
+            },
+
+            setClosingMonth: (val) => {
+                if (!val || !/^\d{4}-\d{2}$/.test(val)) return;
+                monthCloseApp._closingMonth = val;
+                monthCloseApp._newMonth = getNextMonthString(val);
+                monthCloseApp._initDefaultSweeps();
+                monthCloseApp.renderStep();
+            },
+
+            setNewMonth: (val) => {
+                if (!val || !/^\d{4}-\d{2}$/.test(val)) return;
+                monthCloseApp._newMonth = val;
+                monthCloseApp.renderStep();
+            },
+
+            setRealBalance: (accId, val) => {
+                monthCloseApp._realBalances[accId] = val;
+                const acc = (store.data.accounts || []).find(a => a.id === accId);
+                if (!acc) return;
+                const recorded = engine.getAccountBalanceNative(acc.id);
+                const curr = currencyEngine.getAccountCurrency(acc);
+                const el = document.getElementById(`mc-diff-${accId}`);
+                if (!el) return;
+                const parsed = val === '' ? NaN : parseFloat(val);
+                if (isNaN(parsed)) {
+                    el.innerText = monthCloseApp._mode === 'fresh' ? 'Usa saldo reg.' : '—';
+                    el.className = 'text-xs font-semibold w-28 text-right text-gray-400';
+                    return;
+                }
+                const diff = roundMoney(parsed - recorded);
+                if (Math.abs(diff) < 0.005) {
+                    el.innerText = '✓ Cuadrado';
+                    el.className = 'text-xs font-semibold w-28 text-right text-emerald-600';
+                } else {
+                    el.innerText = `${diff > 0 ? '+' : ''}${formatCurrencyExact(diff, curr)}`;
+                    el.className = 'text-xs font-semibold w-28 text-right text-amber-600';
+                }
+            },
+
+            setSweepPreset: (preset) => {
+                const cm = monthCloseApp._closingMonth;
+                (store.data.categories || []).forEach(c => {
+                    if (engine.isIncomeCategory(c)) return;
+                    const disp = engine.getCategoryAvailable(c.id, cm);
+                    if (Math.abs(disp) < 0.005) return;
+                    const isGoal = !!(c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-'));
+                    if (preset === 'none') monthCloseApp._sweepFlags[c.id] = false;
+                    else if (preset === 'negatives') monthCloseApp._sweepFlags[c.id] = disp < 0;
+                    else if (preset === 'all_pos') monthCloseApp._sweepFlags[c.id] = disp !== 0;
+                    else if (preset === 'variables') monthCloseApp._sweepFlags[c.id] = disp < 0 || (!isGoal && c.type === 'variable');
+                });
+                monthCloseApp.renderStep();
+            },
+
+            _getAccountAdjustments: () => {
+                const baseCurr = currencyEngine.getBaseCurrency();
+                const items = [];
+                let totalDeltaBase = 0;
+                let totalRealBase = 0;
+                (store.data.accounts || []).forEach(a => {
+                    const curr = currencyEngine.getAccountCurrency(a);
+                    const recordedNative = engine.getAccountBalanceNative(a.id);
+                    const rawStr = monthCloseApp._realBalances[a.id];
+                    const hasCustom = rawStr !== undefined && rawStr !== '' && !isNaN(parseFloat(rawStr));
+                    const targetNative = hasCustom ? (currencyEngine.isCrypto(curr) ? parseFloat(rawStr) : roundMoney(parseFloat(rawStr))) : recordedNative;
+                    const diffNative = currencyEngine.isCrypto(curr) ? (targetNative - recordedNative) : roundMoney(targetNative - recordedNative);
+                    const diffBase = curr === baseCurr ? roundMoney(diffNative) : roundMoney(currencyEngine.toBase(diffNative, curr));
+                    const targetBase = curr === baseCurr ? roundMoney(targetNative) : roundMoney(currencyEngine.toBase(targetNative, curr));
+                    if (Math.abs(diffNative) >= (currencyEngine.isCrypto(curr) ? 1e-8 : 0.005)) {
+                        items.push({ account: a, curr, recordedNative, targetNative, diffNative, diffBase });
+                        totalDeltaBase = roundMoney(totalDeltaBase + diffBase);
+                    }
+                    totalRealBase = roundMoney(totalRealBase + targetBase);
+                });
+                return { items, totalDeltaBase, totalRealBase };
+            },
+
+            _computePreview: () => {
+                const cm = monthCloseApp._closingMonth;
+                const nm = monthCloseApp._newMonth;
+                const adj = monthCloseApp._getAccountAdjustments();
+                const expVal = parseFloat(monthCloseApp._expectedIncome);
+                const expected = isNaN(expVal) ? 0 : roundMoney(expVal);
+
+                if (monthCloseApp._mode === 'fresh') {
+                    return {
+                        adj,
+                        expected,
+                        sweptPos: 0,
+                        coveredNeg: 0,
+                        sweptCount: 0,
+                        resultingTBA: roundMoney(adj.totalRealBase + expected)
+                    };
+                }
+
+                // En modo keep: partimos del TBA actual de newMonth y simulamos ajustes + liberación/cobertura de sobres
+                const baseTBA = engine.getToBeAssigned(nm);
+                let sweptPos = 0;
+                let coveredNeg = 0;
+                let sweptCount = 0;
+                (store.data.categories || []).forEach(c => {
+                    if (engine.isIncomeCategory(c)) return;
+                    const disp = engine.getCategoryAvailable(c.id, cm);
+                    if (Math.abs(disp) < 0.005) return;
+                    if (!monthCloseApp._sweepFlags[c.id]) return;
+                    sweptCount++;
+                    if (disp > 0) sweptPos = roundMoney(sweptPos + disp);
+                    else coveredNeg = roundMoney(coveredNeg + Math.abs(disp));
+                });
+                // Si se añade un ingreso previsto en el modal, reemplaza al que hubiera en newMonth
+                const existingExp = engine.getExpectedIncome(nm);
+                const expDelta = monthCloseApp._expectedIncome !== '' ? roundMoney(expected - existingExp) : 0;
+                // Ojo: cubrir un sobre negativo (disp < 0) consume TBA; liberar un positivo (disp > 0) aumenta TBA
+                const resultingTBA = roundMoney(baseTBA + adj.totalDeltaBase + sweptPos - coveredNeg + expDelta);
+                return { adj, expected: monthCloseApp._expectedIncome !== '' ? expected : existingExp, sweptPos, coveredNeg, sweptCount, resultingTBA };
+            },
+
+            renderStep: () => {
+                const step = monthCloseApp._step;
+                const mode = monthCloseApp._mode;
+                const cm = monthCloseApp._closingMonth;
+                const nm = monthCloseApp._newMonth;
+                const preview = monthCloseApp._computePreview();
+
+                const stepBar = [1, 2, 3, 4].map(n => {
+                    const labels = ['1. Periodo y modo', '2. Saldos reales', mode === 'fresh' ? '3. Disponible' : '3. Sobres', '4. Confirmar'];
+                    const cls = n === step ? 'bg-indigo-600 text-white' : (n < step ? 'bg-emerald-100 text-emerald-800' : 'bg-gray-100 text-gray-500');
+                    return `<button type="button" onclick="monthCloseApp.openWizard(${n})" class="px-2.5 py-1 rounded-full text-xs font-semibold ${cls}">${labels[n - 1]}</button>`;
+                }).join('');
+
+                let body = `<div class="space-y-4"><div class="flex flex-wrap gap-1.5 border-b pb-3">${stepBar}</div>`;
+                let footer = '';
+
+                if (step === 1) {
+                    const uncatCount = (store.data.transactions || []).filter(t => t.type !== 'transfer' && !t.categoryId).length;
+                    const tbaNow = engine.getToBeAssigned(cm);
+                    body += `
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-600 mb-1">Mes que cierras</label>
+                                <input type="month" value="${cm}" onchange="monthCloseApp.setClosingMonth(this.value)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium focus:ring-indigo-500 outline-none">
+                            </div>
+                            <div>
+                                <label class="block text-xs font-semibold text-gray-600 mb-1">Nuevo periodo</label>
+                                <input type="month" value="${nm}" onchange="monthCloseApp.setNewMonth(this.value)" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm font-medium focus:ring-indigo-500 outline-none">
+                            </div>
+                        </div>
+
+                        <div class="space-y-2">
+                            <div class="text-xs font-bold uppercase text-gray-500">Elige cómo quieres empezar ${nm}</div>
+                            <label onclick="monthCloseApp.setMode('keep')" class="block border-2 rounded-xl p-3.5 cursor-pointer transition ${mode === 'keep' ? 'border-emerald-500 bg-emerald-50/70' : 'border-gray-200 hover:bg-gray-50'}">
+                                <div class="flex items-start gap-2.5">
+                                    <input type="radio" name="mc-mode" ${mode === 'keep' ? 'checked' : ''} class="mt-1">
+                                    <div>
+                                        <div class="text-sm font-bold text-gray-900">Cierre mensual conservando histórico <span class="ml-1 text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded-full">Recomendado</span></div>
+                                        <p class="text-xs text-gray-600 mt-0.5">Mantiene tus informes, medias y evolución. Ajusta diferencias de saldo real con un movimiento de cierre y libera/cubre los sobres que elijas para reasignar en ${nm}.</p>
+                                    </div>
+                                </div>
+                            </label>
+                            <label onclick="monthCloseApp.setMode('fresh')" class="block border-2 rounded-xl p-3.5 cursor-pointer transition ${mode === 'fresh' ? 'border-amber-500 bg-amber-50/70' : 'border-gray-200 hover:bg-gray-50'}">
+                                <div class="flex items-start gap-2.5">
+                                    <input type="radio" name="mc-mode" ${mode === 'fresh' ? 'checked' : ''} class="mt-1">
+                                    <div>
+                                        <div class="text-sm font-bold text-gray-900">Empezar periodo realmente desde cero</div>
+                                        <p class="text-xs text-gray-600 mt-0.5">Descarga un backup JSON, vacía movimientos y asignaciones previas (conservando cuentas, categorías, reglas y patrimonio) y crea un único saldo inicial real por cuenta en ${nm}-01.</p>
+                                    </div>
+                                </div>
+                            </label>
+                        </div>
+
+                        <div class="bg-gray-50 border rounded-xl p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <span class="text-gray-600">Disponible actual en <strong>${cm}</strong>: <strong class="${tbaNow >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(tbaNow)}</strong></span>
+                            ${uncatCount > 0
+                                ? `<button type="button" onclick="ui.closeModal(); reviewApp.openWizard(2);" class="text-amber-700 hover:text-amber-900 font-semibold"><i class="fa-solid fa-triangle-exclamation mr-1"></i>${uncatCount} mov. sin categoría (categorizar)</button>`
+                                : `<span class="text-emerald-700 font-medium"><i class="fa-solid fa-circle-check mr-1"></i>Todo categorizado</span>`}
+                        </div>`;
+                    footer = `<button type="button" onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cancelar</button>
+                        <button type="button" onclick="monthCloseApp.openWizard(2)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Siguiente: Saldos reales →</button>`;
+                } else if (step === 2) {
+                    const uncleared = (store.data.transactions || []).filter(t => !t.cleared).length;
+                    body += `
+                        <p class="text-xs text-gray-600">
+                            ${mode === 'fresh'
+                                ? `Introduce el <strong>saldo real actual</strong> de cada cuenta. Ese importe será su único movimiento inicial el <strong>${nm}-01</strong> (si lo dejas vacío, se usará el saldo registrado).`
+                                : `Introduce el <strong>saldo real del banco</strong> en las cuentas que quieras cuadrar. Para cada diferencia se creará un ajuste conciliado con fecha <strong>${getLastDayOfMonth(cm)}</strong> (sin categoría, para alimentar o descontar de <em>Disponible para Asignar</em>).`}
+                        </p>
+                        <div class="space-y-2 max-h-[45vh] overflow-y-auto pr-1">`;
+                    (store.data.accounts || []).forEach(a => {
+                        const curr = currencyEngine.getAccountCurrency(a);
+                        const rec = engine.getAccountBalanceNative(a.id);
+                        const val = monthCloseApp._realBalances[a.id] ?? '';
+                        let diffText = mode === 'fresh' ? 'Usa saldo reg.' : '—';
+                        let diffCls = 'text-gray-400';
+                        if (val !== '' && !isNaN(parseFloat(val))) {
+                            const d = roundMoney(parseFloat(val) - rec);
+                            if (Math.abs(d) < 0.005) { diffText = '✓ Cuadrado'; diffCls = 'text-emerald-600'; }
+                            else { diffText = `${d > 0 ? '+' : ''}${formatCurrencyExact(d, curr)}`; diffCls = 'text-amber-600'; }
+                        }
+                        body += `<div class="border rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
+                            <div class="min-w-0">
+                                <div class="font-medium text-sm text-gray-800">${escapeHtml(a.name)} <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${escapeHtml(curr)}</span></div>
+                                <div class="text-xs text-gray-500">Registrado: <strong>${formatCurrencyExact(rec, curr)}</strong></div>
+                            </div>
+                            <div class="flex items-center gap-2 shrink-0">
+                                <input type="number" step="0.01" value="${escapeHtml(val)}" placeholder="${rec.toFixed(2)}" oninput="monthCloseApp.setRealBalance('${a.id}', this.value)" class="border rounded-lg px-2 py-1 text-xs w-28 text-right font-medium">
+                                <span id="mc-diff-${a.id}" class="text-xs font-semibold w-28 text-right ${diffCls}">${diffText}</span>
+                            </div>
+                        </div>`;
+                    });
+                    body += `</div>`;
+                    if (mode === 'keep' && uncleared > 0) {
+                        body += `<label class="flex items-center gap-2 text-xs text-gray-700 bg-gray-50 p-3 rounded-lg border"><input type="checkbox" ${monthCloseApp._clearAll ? 'checked' : ''} onchange="monthCloseApp._clearAll = this.checked"> Marcar los <strong>${uncleared}</strong> movimientos pendientes como conciliados al cerrar</label>`;
+                    }
+                    footer = `<button type="button" onclick="monthCloseApp.openWizard(1)" class="px-4 py-2 border rounded-lg text-sm">← Atrás</button>
+                        <button type="button" onclick="monthCloseApp.openWizard(3)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Siguiente: ${mode === 'fresh' ? 'Disponible' : 'Sobres'} →</button>`;
+                } else if (step === 3) {
+                    body += `
+                        <div class="bg-emerald-600 text-white rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+                            <div>
+                                <div class="text-[11px] uppercase tracking-wider text-emerald-100 font-semibold">Disponible para Asignar en ${nm}</div>
+                                <div class="text-3xl font-bold">${formatCurrency(preview.resultingTBA)}</div>
+                            </div>
+                            <div class="text-xs bg-black/15 px-3 py-2 rounded-lg space-y-1">
+                                ${mode === 'fresh'
+                                    ? `<div>Saldo inicial total: <strong>${formatCurrency(preview.adj.totalRealBase)}</strong></div>`
+                                    : `<div>Ajustes de saldo: <strong>${preview.adj.totalDeltaBase >= 0 ? '+' : ''}${formatCurrency(preview.adj.totalDeltaBase)}</strong></div>
+                                       <div>Liberado: <strong>+${formatCurrency(preview.sweptPos)}</strong> · Cubierto: <strong>-${formatCurrency(preview.coveredNeg)}</strong></div>`}
+                                <div class="flex items-center gap-1.5 pt-1 border-t border-white/20">
+                                    <span>Previsto ${nm}:</span>
+                                    <input type="number" step="0.01" value="${escapeHtml(monthCloseApp._expectedIncome)}" placeholder="${preview.expected ? preview.expected.toFixed(2) : '0.00'}" oninput="monthCloseApp._expectedIncome = this.value; monthCloseApp._updateStep3Banner();" class="bg-transparent border-b border-white/50 text-white w-20 text-right outline-none font-bold placeholder-emerald-200/70">
+                                </div>
+                            </div>
+                        </div>`;
+
+                    if (mode === 'fresh') {
+                        body += `<div class="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 space-y-1">
+                            <div class="font-bold"><i class="fa-solid fa-broom mr-1"></i>Todos los sobres empezarán en 0,00 €</div>
+                            <p>Al vaciar movimientos y asignaciones anteriores, cada categoría arrancará limpia en <strong>${nm}</strong> para que repartas el total de <strong>Disponible para Asignar</strong> desde cero (manualmente o con <em>Auto-asignar</em>).</p>
+                        </div>`;
+                    } else {
+                        const nonZeroCats = (store.data.categories || [])
+                            .filter(c => !engine.isIncomeCategory(c) && Math.abs(engine.getCategoryAvailable(c.id, cm)) >= 0.005)
+                            .sort((a, b) => engine.getCategoryAvailable(a.id, cm) - engine.getCategoryAvailable(b.id, cm));
+
+                        body += `
+                            <div class="flex flex-wrap gap-1.5 text-[11px]">
+                                <button type="button" onclick="monthCloseApp.setSweepPreset('variables')" class="px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold">Solo variables (mantener metas)</button>
+                                <button type="button" onclick="monthCloseApp.setSweepPreset('negatives')" class="px-2.5 py-1 rounded-lg bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold">Solo cubrir negativos</button>
+                                <button type="button" onclick="monthCloseApp.setSweepPreset('all_pos')" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-semibold">Dejar todo en 0 €</button>
+                                <button type="button" onclick="monthCloseApp.setSweepPreset('none')" class="px-2.5 py-1 rounded-lg bg-gray-100 hover:bg-gray-200 text-gray-700 font-semibold">Mantener todo</button>
+                            </div>
+                            <div class="space-y-1.5 max-h-[38vh] overflow-y-auto pr-1">
+                                ${nonZeroCats.length === 0
+                                    ? `<div class="text-center py-6 text-xs text-gray-500 bg-gray-50 rounded-xl">No hay sobres con saldo distinto de 0 € en ${cm}.</div>`
+                                    : nonZeroCats.map(c => {
+                                        const disp = engine.getCategoryAvailable(c.id, cm);
+                                        const checked = !!monthCloseApp._sweepFlags[c.id];
+                                        const isGoal = !!(c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-'));
+                                        const actionLbl = disp < 0 ? `Cubrir (${formatCurrency(Math.abs(disp))})` : `Liberar (+${formatCurrency(disp)})`;
+                                        return `<label class="border rounded-lg px-3 py-2 flex items-center justify-between gap-2 cursor-pointer hover:bg-gray-50 text-xs">
+                                            <div class="flex items-center gap-2 min-w-0">
+                                                <input type="checkbox" ${checked ? 'checked' : ''} onchange="monthCloseApp._sweepFlags['${c.id}'] = this.checked; monthCloseApp.renderStep();">
+                                                <div class="min-w-0">
+                                                    <div class="font-medium text-gray-800 truncate">${escapeHtml(engine.formatCategoryLabel(c.id))}</div>
+                                                    ${isGoal ? `<span class="text-[10px] text-indigo-600">Objetivo ${c.targetDate}</span>` : (c.type === 'variable' ? `<span class="text-[10px] text-gray-400">Variable</span>` : `<span class="text-[10px] text-gray-400">Fijo / Hucha</span>`)}
+                                                </div>
+                                            </div>
+                                            <div class="text-right shrink-0">
+                                                <div class="font-bold ${disp < 0 ? 'text-red-600' : 'text-emerald-700'}">${formatCurrency(disp)}</div>
+                                                <div class="text-[10px] ${checked ? 'text-indigo-600 font-semibold' : 'text-gray-400'}">${checked ? actionLbl : 'Se arrastra'}</div>
+                                            </div>
+                                        </label>`;
+                                    }).join('')}
+                            </div>`;
+                    }
+
+                    footer = `<button type="button" onclick="monthCloseApp.openWizard(2)" class="px-4 py-2 border rounded-lg text-sm">← Atrás</button>
+                        <button type="button" onclick="monthCloseApp.openWizard(4)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Siguiente: Resumen →</button>`;
+                } else {
+                    const adjCount = preview.adj.items.length;
+                    body += `
+                        <div class="bg-gray-50 border rounded-xl p-4 space-y-2 text-xs text-gray-700">
+                            <div class="text-xs font-bold uppercase text-gray-500">Resumen del cierre ${cm} → ${nm}</div>
+                            <ul class="space-y-1.5 list-disc pl-4">
+                                <li>Modo: <strong>${mode === 'fresh' ? 'Reinicio desde cero (limpia histórico de movimientos y asignaciones)' : 'Cierre mensual conservando histórico'}</strong></li>
+                                ${mode === 'fresh'
+                                    ? `<li>Se crearán <strong>${(store.data.accounts || []).length}</strong> saldos iniciales en <strong>${nm}-01</strong> (total: <strong>${formatCurrency(preview.adj.totalRealBase)}</strong>).</li>`
+                                    : `<li>Ajustes de saldo real a crear (${getLastDayOfMonth(cm)}): <strong>${adjCount}</strong> (${preview.adj.totalDeltaBase >= 0 ? '+' : ''}${formatCurrency(preview.adj.totalDeltaBase)}).</li>
+                                       <li>Sobres a liberar / cubrir en ${nm}: <strong>${preview.sweptCount}</strong> (liberado +${formatCurrency(preview.sweptPos)}, cubierto -${formatCurrency(preview.coveredNeg)}).</li>`}
+                                <li><em>Disponible para Asignar</em> resultante en <strong>${nm}</strong>: <strong class="${preview.resultingTBA >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(preview.resultingTBA)}</strong></li>
+                            </ul>
+                        </div>
+                        <div class="space-y-2 text-xs text-gray-700">
+                            <label class="flex items-center gap-2 bg-white border rounded-lg p-2.5 cursor-pointer">
+                                <input type="checkbox" ${monthCloseApp._saveSnapshot ? 'checked' : ''} onchange="monthCloseApp._saveSnapshot = this.checked">
+                                <span>Guardar <strong>foto patrimonial de ${cm}</strong> antes de cambiar de periodo</span>
+                            </label>
+                            <label class="flex items-center gap-2 bg-white border rounded-lg p-2.5 cursor-pointer">
+                                <input type="checkbox" ${monthCloseApp._exportBackup ? 'checked' : ''} onchange="monthCloseApp._exportBackup = this.checked">
+                                <span>Descargar <strong>backup JSON</strong> antes de aplicar los cambios${mode === 'fresh' ? ' <em class="text-amber-700">(muy recomendado)</em>' : ''}</span>
+                            </label>
+                            <label class="flex items-center gap-2 bg-white border rounded-lg p-2.5 cursor-pointer">
+                                <input type="checkbox" ${monthCloseApp._autoAssign ? 'checked' : ''} onchange="monthCloseApp._autoAssign = this.checked">
+                                <span>Ejecutar <strong>Auto-asignar</strong> en <strong>${nm}</strong> al terminar</span>
+                            </label>
+                            ${mode === 'fresh' ? `<label class="flex items-center gap-2 bg-white border rounded-lg p-2.5 cursor-pointer">
+                                <input type="checkbox" ${monthCloseApp._clearReviews ? 'checked' : ''} onchange="monthCloseApp._clearReviews = this.checked">
+                                <span>Vaciar también el historial de revisiones</span>
+                            </label>` : ''}
+                        </div>
+                        <div>
+                            <label class="block text-xs text-gray-600 mb-1">Nota opcional del cierre</label>
+                            <input type="text" value="${escapeHtml(monthCloseApp._note)}" oninput="monthCloseApp._note = this.value" placeholder="Ej. Cierre diciembre, saldos reales cuadrados..." class="w-full border rounded-lg p-2 text-sm">
+                        </div>`;
+                    footer = `<button type="button" onclick="monthCloseApp.openWizard(3)" class="px-4 py-2 border rounded-lg text-sm">← Atrás</button>
+                        <button type="button" onclick="monthCloseApp.applyClose()" class="px-4 py-2 ${mode === 'fresh' ? 'bg-amber-600 hover:bg-amber-700' : 'bg-emerald-600 hover:bg-emerald-700'} text-white rounded-lg text-sm font-semibold"><i class="fa-solid fa-calendar-check mr-1"></i>${mode === 'fresh' ? 'Respaldar y empezar de cero' : 'Confirmar cierre mensual'}</button>`;
+                }
+
+                body += `</div>`;
+                ui.showModal('Asistente de Cierre Mensual', body, footer, 'max-w-2xl');
+            },
+
+            _updateStep3Banner: () => {
+                // Evita perder foco del input de ingreso previsto actualizando el modal solo cuando hace falta
+                const nm = monthCloseApp._newMonth;
+                const preview = monthCloseApp._computePreview();
+                const el = document.querySelector('#modal-content .text-3xl.font-bold');
+                if (el) el.textContent = formatCurrency(preview.resultingTBA);
+            },
+
+            applyClose: () => {
+                const mode = monthCloseApp._mode;
+                const cm = monthCloseApp._closingMonth;
+                const nm = monthCloseApp._newMonth;
+                const today = getTodayLocalISO();
+                const author = getFamilyAuthor() || undefined;
+                const preview = monthCloseApp._computePreview();
+
+                if (monthCloseApp._saveSnapshot && typeof wealthSnapshots !== 'undefined') {
+                    wealthSnapshots.takeSnapshot(cm);
+                }
+
+                if (monthCloseApp._exportBackup) {
+                    try { store.exportJSON(); } catch (e) { console.warn('Backup JSON falló:', e); }
+                }
+
+                store.pushUndo(mode === 'fresh' ? `Reinicio periodo ${nm}` : `Cierre mensual ${cm} → ${nm}`);
+
+                if (mode === 'fresh') {
+                    const openingDate = `${nm}-01`;
+                    const openingTxs = [];
+                    (store.data.accounts || []).forEach(a => {
+                        const curr = currencyEngine.getAccountCurrency(a);
+                        const rec = engine.getAccountBalanceNative(a.id);
+                        const rawStr = monthCloseApp._realBalances[a.id];
+                        const hasCustom = rawStr !== undefined && rawStr !== '' && !isNaN(parseFloat(rawStr));
+                        const bal = hasCustom ? (currencyEngine.isCrypto(curr) ? parseFloat(rawStr) : roundMoney(parseFloat(rawStr))) : rec;
+                        if (Math.abs(bal) < (currencyEngine.isCrypto(curr) ? 1e-8 : 0.005)) return;
+                        const payee = `Saldo inicial ${nm}`;
+                        openingTxs.push({
+                            id: generateId(),
+                            date: openingDate,
+                            payee,
+                            type: 'standard',
+                            categoryId: null,
+                            accountId: a.id,
+                            currency: curr,
+                            amount: bal,
+                            hash: engine.computeTxHash(openingDate, bal, payee, a.id),
+                            cleared: true,
+                            author
+                        });
+                    });
+                    store.data.transactions = openingTxs;
+                    store.data.allocations = {};
+                    store.data.expectedIncome = {};
+                    if (monthCloseApp._clearReviews) store.data.reviews = [];
+                    if (monthCloseApp._expectedIncome !== '') {
+                        const exp = parseFloat(monthCloseApp._expectedIncome);
+                        if (!isNaN(exp) && exp !== 0) store.data.expectedIncome[nm] = roundMoney(exp);
+                    }
+                    store.data.settings.lastReconciled = openingDate;
+                } else {
+                    const adjDate = getLastDayOfMonth(cm);
+                    // 1. Crear ajustes de saldo real
+                    preview.adj.items.forEach(item => {
+                        const payee = `Ajuste cierre ${cm}`;
+                        store.data.transactions.push({
+                            id: generateId(),
+                            date: adjDate,
+                            payee,
+                            type: 'standard',
+                            categoryId: null,
+                            accountId: item.account.id,
+                            currency: item.curr,
+                            amount: item.diffNative,
+                            hash: engine.computeTxHash(adjDate, item.diffNative, payee, item.account.id),
+                            cleared: true,
+                            author
+                        });
+                    });
+                    // 2. Conciliar pendientes si se marcó
+                    if (monthCloseApp._clearAll) {
+                        (store.data.transactions || []).forEach(t => { t.cleared = true; });
+                    }
+                    // 3. Liberar/cubrir sobres seleccionados en el nuevo mes
+                    if (!store.data.allocations) store.data.allocations = {};
+                    if (!store.data.allocations[nm]) store.data.allocations[nm] = {};
+                    (store.data.categories || []).forEach(c => {
+                        if (engine.isIncomeCategory(c)) return;
+                        if (!monthCloseApp._sweepFlags[c.id]) return;
+                        const disp = engine.getCategoryAvailable(c.id, cm);
+                        if (Math.abs(disp) < 0.005) return;
+                        const existing = Number(store.data.allocations[nm][c.id]) || 0;
+                        store.data.allocations[nm][c.id] = roundMoney(existing - disp);
+                    });
+                    // 4. Ingreso previsto en el nuevo mes
+                    if (!store.data.expectedIncome) store.data.expectedIncome = {};
+                    if (monthCloseApp._expectedIncome !== '') {
+                        const exp = parseFloat(monthCloseApp._expectedIncome);
+                        store.data.expectedIncome[nm] = isNaN(exp) ? 0 : roundMoney(exp);
+                    }
+                    store.data.settings.lastReconciled = today;
+                }
+
+                // Registrar nota en historial de revisiones
+                if (!Array.isArray(store.data.reviews)) store.data.reviews = [];
+                store.data.reviews.push({
+                    id: generateId(),
+                    date: today,
+                    rangeFrom: `${cm}-01`,
+                    rangeTo: getLastDayOfMonth(cm),
+                    author: author || '',
+                    txCount: mode === 'fresh' ? 0 : preview.adj.items.length,
+                    inflows: preview.adj.totalDeltaBase > 0 ? preview.adj.totalDeltaBase : 0,
+                    outflows: preview.adj.totalDeltaBase < 0 ? preview.adj.totalDeltaBase : 0,
+                    net: preview.adj.totalDeltaBase,
+                    note: monthCloseApp._note || (mode === 'fresh' ? `Reinicio desde cero ${cm} → ${nm}` : `Cierre mensual ${cm} → ${nm}`)
+                });
+
+                store.data.settings.currentMonth = nm;
+                store.data.settings.activeTab = 'budget';
+                store.touch();
+                store.save();
+                ui.closeModal();
+
+                if (monthCloseApp._autoAssign) {
+                    engine.autoAssignMonth(nm);
+                } else {
+                    app.render();
+                }
+
+                ui.showToast(
+                    mode === 'fresh'
+                        ? `Nuevo periodo ${nm} iniciado desde cero con saldos reales`
+                        : `Cierre de ${cm} completado · Activo: ${nm}`,
+                    'success'
+                );
+            }
+        };
+
         // --- SUBMODULE: AYUDA (SEPARACIÓN CLARA USUARIO VS ADMIN) ---
         const helpApp = {
             _section: 'usuario',
@@ -6425,8 +7237,10 @@
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-building-columns text-gray-600 mr-1.5"></i>3. Cuentas y Patrimonio</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Gestiona cuentas <strong>Corrientes</strong>, de <strong>Ahorro</strong>, <strong>Efectivo</strong> y <strong>Tarjetas de Crédito</strong>.</li>
-                                        <li>El pie de página suma la <strong>Liquidez</strong> (dinero disponible en cuentas no crédito), la <strong>Deuda</strong> (saldos en tarjetas de crédito) y el <strong>Patrimonio Neto</strong> (Liquidez + Deuda).</li>
+                                        <li>Gestiona cuentas <strong>Corrientes</strong> y <strong>Efectivo</strong> (Liquidez), de <strong>Ahorro</strong>, <strong>Inversión/Bróker</strong> y <strong>Cripto/Wallet</strong> (Inversión), además de <strong>Tarjetas de Crédito</strong>, <strong>Préstamos</strong> e <strong>Hipotecas</strong> (Deuda).</li>
+                                        <li><strong>Intereses / Lending / Staking automáticos:</strong> en las cuentas de <strong>Ahorro</strong> y <strong>Cripto</strong> puedes activar un <strong>% anual fijo (TIN/APY)</strong> con abonos recurrentes (<em>diario, mensual, trimestral, anual o cada N días</em>) y próximo abono automático; también puedes forzar el abono con el botón <strong>Procesar intereses</strong> en <em>Cuentas</em>.</li>
+                                        <li><strong>Cierre mensual / Nuevo periodo:</strong> desde <em>Presupuesto</em> o <em>Base de Datos</em> puedes lanzar el asistente de <strong>Cierre mensual</strong> en 4 pasos para cuadrar saldos reales, guardar foto patrimonial, liberar sobres sobrantes al <em>Disponible</em> o reiniciar un periodo desde cero (con backup JSON automático).</li>
+                                        <li>El pie de página suma la <strong>Liquidez</strong> (Corriente y Efectivo), <strong>Inversión/Ahorro/Cripto</strong>, la <strong>Deuda</strong> (tarjetas, préstamos e hipotecas) y el <strong>Patrimonio Neto</strong>.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -6525,7 +7339,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.1)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.2)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -6569,7 +7383,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.1</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.2</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -6577,7 +7391,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.1)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.2)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -11641,6 +12455,7 @@
                     if (isDebtAccountType(a.type)) continue;
                     if (a.type === 'crypto') buckets.crypto += bal;
                     else if (a.type === 'investment') buckets.equity += bal;
+                    else if (a.type === 'saving') buckets.bonds += bal;
                     else buckets.cash += bal;
                 }
 
