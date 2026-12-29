@@ -504,7 +504,7 @@
                 }
                 const num = Number(amount) || 0;
                 if (currencyEngine.isCrypto(c)) {
-                    const maxDec = opts.decimals !== undefined ? opts.decimals : (Math.abs(num) < 1 ? 6 : 4);
+                    const maxDec = opts.decimals !== undefined ? opts.decimals : 8;
                     const formatted = new Intl.NumberFormat('es-ES', {
                         minimumFractionDigits: 0,
                         maximumFractionDigits: maxDec
@@ -6532,15 +6532,17 @@
                     const uncleared = store.data.transactions.filter(t => !t.cleared).length;
                     body += `<p class="text-xs text-gray-500">Compara el saldo registrado en ZeroBudget con el de tu banco. Si hay diferencia, puedes ajustar con un movimiento en Transacciones.</p><div class="space-y-2">`;
                     store.data.accounts.forEach(a => {
-                        const bal = engine.getAccountBalance(a.id);
+                        const curr = currencyEngine.getAccountCurrency(a);
+                        const isCryp = currencyEngine.isCrypto(curr);
+                        const bal = engine.getAccountBalanceNative(a.id);
                         body += `<div class="border rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
                             <div>
-                                <div class="font-medium text-sm text-gray-800">${escapeHtml(a.name)}</div>
-                                <div class="text-xs text-gray-500">Registrado: <strong>${formatCurrency(bal)}</strong></div>
+                                <div class="font-medium text-sm text-gray-800">${escapeHtml(a.name)} <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${escapeHtml(curr)}</span></div>
+                                <div class="text-xs text-gray-500">Registrado: <strong>${formatCurrencyExact(bal, curr)}</strong></div>
                             </div>
                             <div class="flex items-center gap-2">
-                                <input type="number" step="0.01" placeholder="Saldo banco" oninput="reviewApp.updateDiff('${a.id}', ${bal}, this.value)" class="border rounded-lg px-2 py-1 text-xs w-28 text-right">
-                                <span id="rec-diff-${a.id}" class="text-xs font-semibold w-24 text-right text-gray-400">—</span>
+                                <input type="number" step="${isCryp ? '0.00000001' : '0.01'}" placeholder="${isCryp ? 'Saldo cripto' : 'Saldo banco'}" oninput="reviewApp.updateDiff('${a.id}', ${bal}, this.value)" class="border rounded-lg px-2 py-1 text-xs w-32 text-right">
+                                <span id="rec-diff-${a.id}" class="text-xs font-semibold w-28 text-right text-gray-400">—</span>
                             </div>
                         </div>`;
                     });
@@ -6575,11 +6577,14 @@
             updateDiff: (accId, recorded, rawVal) => {
                 const el = document.getElementById(`rec-diff-${accId}`);
                 if (!el) return;
-                if (rawVal === '') { el.innerText = '—'; el.className = 'text-xs font-semibold w-24 text-right text-gray-400'; return; }
-                const diff = roundMoney(parseFloat(rawVal) - recorded);
+                if (rawVal === '') { el.innerText = '—'; el.className = 'text-xs font-semibold w-28 text-right text-gray-400'; return; }
+                const acc = (store.data.accounts || []).find(a => a.id === accId);
+                const curr = currencyEngine.getAccountCurrency(acc);
+                const isCryp = currencyEngine.isCrypto(curr);
+                const diff = roundAmountForCurrency(parseFloat(rawVal) - recorded, curr);
                 if (isNaN(diff)) return;
-                if (diff === 0) { el.innerText = '✓ Cuadrado'; el.className = 'text-xs font-semibold w-24 text-right text-emerald-600'; }
-                else { el.innerText = (diff > 0 ? '+' : '') + formatCurrency(diff); el.className = 'text-xs font-semibold w-24 text-right text-amber-600'; }
+                if (Math.abs(diff) < (isCryp ? 1e-8 : 0.005)) { el.innerText = '✓ Cuadrado'; el.className = 'text-xs font-semibold w-28 text-right text-emerald-600'; }
+                else { el.innerText = (diff > 0 ? '+' : '') + formatCurrencyExact(diff, curr); el.className = 'text-xs font-semibold w-28 text-right text-amber-600'; }
             },
             applyCategoriesAndNext: () => {
                 let changed = 0, newRules = 0;
@@ -6722,8 +6727,9 @@
                     el.className = 'text-xs font-semibold w-28 text-right text-gray-400';
                     return;
                 }
-                const diff = roundMoney(parsed - recorded);
-                if (Math.abs(diff) < 0.005) {
+                const isCryp = currencyEngine.isCrypto(curr);
+                const diff = roundAmountForCurrency(parsed - recorded, curr);
+                if (Math.abs(diff) < (isCryp ? 1e-8 : 0.005)) {
                     el.innerText = '✓ Cuadrado';
                     el.className = 'text-xs font-semibold w-28 text-right text-emerald-600';
                 } else {
@@ -6757,8 +6763,8 @@
                     const recordedNative = engine.getAccountBalanceNative(a.id);
                     const rawStr = monthCloseApp._realBalances[a.id];
                     const hasCustom = rawStr !== undefined && rawStr !== '' && !isNaN(parseFloat(rawStr));
-                    const targetNative = hasCustom ? (currencyEngine.isCrypto(curr) ? parseFloat(rawStr) : roundMoney(parseFloat(rawStr))) : recordedNative;
-                    const diffNative = currencyEngine.isCrypto(curr) ? (targetNative - recordedNative) : roundMoney(targetNative - recordedNative);
+                    const targetNative = hasCustom ? roundAmountForCurrency(parseFloat(rawStr), curr) : recordedNative;
+                    const diffNative = roundAmountForCurrency(targetNative - recordedNative, curr);
                     const diffBase = curr === baseCurr ? roundMoney(diffNative) : roundMoney(currencyEngine.toBase(diffNative, curr));
                     const targetBase = curr === baseCurr ? roundMoney(targetNative) : roundMoney(currencyEngine.toBase(targetNative, curr));
                     if (Math.abs(diffNative) >= (currencyEngine.isCrypto(curr) ? 1e-8 : 0.005)) {
@@ -6882,13 +6888,14 @@
                         <div class="space-y-2 max-h-[45vh] overflow-y-auto pr-1">`;
                     (store.data.accounts || []).forEach(a => {
                         const curr = currencyEngine.getAccountCurrency(a);
+                        const isCryp = currencyEngine.isCrypto(curr);
                         const rec = engine.getAccountBalanceNative(a.id);
                         const val = monthCloseApp._realBalances[a.id] ?? '';
                         let diffText = mode === 'fresh' ? 'Usa saldo reg.' : '—';
                         let diffCls = 'text-gray-400';
                         if (val !== '' && !isNaN(parseFloat(val))) {
-                            const d = roundMoney(parseFloat(val) - rec);
-                            if (Math.abs(d) < 0.005) { diffText = '✓ Cuadrado'; diffCls = 'text-emerald-600'; }
+                            const d = roundAmountForCurrency(parseFloat(val) - rec, curr);
+                            if (Math.abs(d) < (isCryp ? 1e-8 : 0.005)) { diffText = '✓ Cuadrado'; diffCls = 'text-emerald-600'; }
                             else { diffText = `${d > 0 ? '+' : ''}${formatCurrencyExact(d, curr)}`; diffCls = 'text-amber-600'; }
                         }
                         body += `<div class="border rounded-lg p-3 flex flex-wrap items-center justify-between gap-2">
@@ -6897,7 +6904,7 @@
                                 <div class="text-xs text-gray-500">Registrado: <strong>${formatCurrencyExact(rec, curr)}</strong></div>
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
-                                <input type="number" step="0.01" value="${escapeHtml(val)}" placeholder="${rec.toFixed(2)}" oninput="monthCloseApp.setRealBalance('${a.id}', this.value)" class="border rounded-lg px-2 py-1 text-xs w-28 text-right font-medium">
+                                <input type="number" step="${isCryp ? '0.00000001' : '0.01'}" value="${escapeHtml(val)}" placeholder="${isCryp ? String(rec) : rec.toFixed(2)}" oninput="monthCloseApp.setRealBalance('${a.id}', this.value)" class="border rounded-lg px-2 py-1 text-xs w-32 text-right font-medium">
                                 <span id="mc-diff-${a.id}" class="text-xs font-semibold w-28 text-right ${diffCls}">${diffText}</span>
                             </div>
                         </div>`;
@@ -7049,7 +7056,7 @@
                         const rec = engine.getAccountBalanceNative(a.id);
                         const rawStr = monthCloseApp._realBalances[a.id];
                         const hasCustom = rawStr !== undefined && rawStr !== '' && !isNaN(parseFloat(rawStr));
-                        const bal = hasCustom ? (currencyEngine.isCrypto(curr) ? parseFloat(rawStr) : roundMoney(parseFloat(rawStr))) : rec;
+                        const bal = hasCustom ? roundAmountForCurrency(parseFloat(rawStr), curr) : rec;
                         if (Math.abs(bal) < (currencyEngine.isCrypto(curr) ? 1e-8 : 0.005)) return;
                         const payee = `Saldo inicial ${nm}`;
                         openingTxs.push({
