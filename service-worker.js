@@ -1,4 +1,4 @@
-const CACHE_NAME = 'zerobudget-v0.7.6';
+const CACHE_NAME = 'zerobudget-v0.8.1';
 
 // Archivos estáticos a cachear para modo offline
 const ASSETS_TO_CACHE = [
@@ -31,11 +31,13 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  // Ignorar peticiones a la API de GitHub, no-GET o esquemas no HTTP(S)
+  // Ignorar peticiones a APIs dinámicas (GitHub, divisas y cripto), no-GET o esquemas no HTTP(S)
   if (
     request.method !== 'GET' ||
     !request.url.startsWith('http') ||
-    request.url.includes('api.github.com')
+    request.url.includes('api.github.com') ||
+    request.url.includes('api.frankfurter.app') ||
+    request.url.includes('api.coingecko.com')
   ) {
     return;
   }
