@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.9</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.10</span>
                 </h1>
             </div>
             
@@ -3681,23 +3681,92 @@
                 app.updateHeaderPeriodSelector();
                 app.renderAdminTransactions();
             },
+            _pendingRecatIds: new Set(),
             applyRulesToExisting: () => {
                 if (!Array.isArray(store.data.payeeRules) || store.data.payeeRules.length === 0) {
                     return ui.showToast("Primero crea al menos una regla en 'Ajustes y Reglas'", "error");
                 }
-                const matches = store.data.transactions
-                    .filter(t => t.type !== 'transfer' && !t.categoryId)
-                    .map(t => ({ t, sug: engine.suggestCategory(t.payee) }))
-                    .filter(x => x.sug);
-                if (matches.length > 0) {
-                    store.pushUndo(`Aplicar reglas (${matches.length} mvtos)`);
-                    matches.forEach(x => { x.t.categoryId = x.sug; });
+                const uncatMatches = [];
+                const recatMatches = [];
+                for (const t of (store.data.transactions || [])) {
+                    if (t.type === 'transfer') continue;
+                    const sug = engine.suggestCategory(t.payee);
+                    if (!sug) continue;
+                    if (!t.categoryId) uncatMatches.push({ t, sug });
+                    else if (sug !== t.categoryId) recatMatches.push({ t, sug });
+                }
+                if (uncatMatches.length === 0 && recatMatches.length === 0) {
+                    return ui.showToast("No se encontraron movimientos que coincidan con cambios según tus reglas", "info");
+                }
+                if (recatMatches.length === 0) {
+                    store.pushUndo(`Aplicar reglas (${uncatMatches.length} mvtos)`);
+                    uncatMatches.forEach(x => { x.t.categoryId = x.sug; });
                     store.save();
                     app.render();
-                    ui.showToast(`${matches.length} movimientos categorizados automáticamente`, "success");
-                } else {
-                    ui.showToast("No se encontraron movimientos sin categoría que coincidan con tus reglas", "info");
+                    return ui.showToast(`${uncatMatches.length} movimiento(s) categorizado(s) automáticamente`, "success");
                 }
+                const idx = engine.getIndex();
+                const fmtCat = (id) => {
+                    const c = idx.categoryMap[id];
+                    if (!c) return 'Sin categoría';
+                    const g = c.groupId ? (idx.groupMap[c.groupId]?.name || '') : '';
+                    return g ? `${g} › ${c.name}` : c.name;
+                };
+                app._pendingRecatIds = new Set(recatMatches.map(x => x.t.id));
+                const rows = recatMatches.map(x => `
+                    <label class="flex items-start gap-2.5 p-2.5 border-b border-gray-100 last:border-0 hover:bg-gray-50 cursor-pointer text-xs">
+                        <input type="checkbox" checked class="mt-0.5 text-indigo-600 recat-chk" data-tx-id="${escapeHtml(x.t.id)}" onchange="if(this.checked) app._pendingRecatIds.add('${escapeHtml(x.t.id)}'); else app._pendingRecatIds.delete('${escapeHtml(x.t.id)}');">
+                        <div class="min-w-0 flex-1">
+                            <div class="flex flex-wrap justify-between gap-2">
+                                <span class="font-medium text-gray-800 truncate">${escapeHtml(x.t.payee || '')}</span>
+                                <span class="text-gray-400 whitespace-nowrap">${formatDate(x.t.date)} · ${formatCurrencyExact(x.t.amount)}</span>
+                            </div>
+                            <div class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span class="px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">${escapeHtml(fmtCat(x.t.categoryId))}</span>
+                                <i class="fa-solid fa-arrow-right text-[9px] text-gray-400"></i>
+                                <span class="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-semibold">${escapeHtml(fmtCat(x.sug))}</span>
+                            </div>
+                        </div>
+                    </label>`).join('');
+                const body = `
+                    <div class="space-y-3 text-sm">
+                        <div class="bg-indigo-50 border border-indigo-200 rounded-lg p-3 text-xs text-indigo-900">
+                            Se han encontrado <strong>${uncatMatches.length}</strong> movimiento(s) <em>sin categoría</em> y <strong>${recatMatches.length}</strong> movimiento(s) <em>ya categorizados</em> que cambiarían según el orden actual de tus reglas.
+                        </div>
+                        <div class="flex items-center justify-between text-xs">
+                            <span class="font-semibold text-gray-700">Movimientos ya categorizados que cambiarán:</span>
+                            <div class="flex gap-2">
+                                <button type="button" onclick="document.querySelectorAll('.recat-chk').forEach(ch => { ch.checked = true; app._pendingRecatIds.add(ch.dataset.txId); })" class="text-indigo-600 hover:text-indigo-800 font-medium">Marcar todos</button>
+                                <button type="button" onclick="document.querySelectorAll('.recat-chk').forEach(ch => { ch.checked = false; app._pendingRecatIds.delete(ch.dataset.txId); })" class="text-gray-500 hover:text-gray-700 font-medium">Ninguno</button>
+                            </div>
+                        </div>
+                        <div class="border border-gray-200 rounded-lg max-h-[45vh] overflow-y-auto">${rows}</div>
+                    </div>`;
+                const footer = `
+                    <button type="button" onclick="ui.closeModal()" class="px-3 py-2 border rounded-lg text-sm">Cancelar</button>
+                    ${uncatMatches.length > 0 ? `<button type="button" onclick="app.applyRulesConfirm(false)" class="px-3 py-2 bg-gray-100 hover:bg-gray-200 text-gray-800 rounded-lg text-sm font-medium">Solo sin cat. (${uncatMatches.length})</button>` : ''}
+                    <button type="button" onclick="app.applyRulesConfirm(true)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-sm font-semibold">Aplicar seleccionados</button>`;
+                ui.showModal('Aplicar Reglas de Auto-categorización', body, footer, 'max-w-2xl');
+            },
+            applyRulesConfirm: (includeRecat) => {
+                const toApply = [];
+                for (const t of (store.data.transactions || [])) {
+                    if (t.type === 'transfer') continue;
+                    const sug = engine.suggestCategory(t.payee);
+                    if (!sug) continue;
+                    if (!t.categoryId) toApply.push({ t, sug });
+                    else if (includeRecat && sug !== t.categoryId && app._pendingRecatIds.has(t.id)) toApply.push({ t, sug });
+                }
+                if (!toApply.length) {
+                    ui.closeModal();
+                    return ui.showToast("No se seleccionó ningún cambio", "info");
+                }
+                store.pushUndo(`Aplicar reglas (${toApply.length} mvtos)`);
+                toApply.forEach(x => { x.t.categoryId = x.sug; });
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast(`${toApply.length} movimiento(s) actualizado(s) según tus reglas`, "success");
             },
             openEditTx: (txId) => {
                 const t = store.data.transactions.find(x => x.id === txId);
@@ -3810,7 +3879,7 @@
                     if (saveRule && categoryId) {
                         if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
                         const exists = store.data.payeeRules.some(r => engine.normalizePayee(r.pattern) === engine.normalizePayee(payee));
-                        if (!exists) store.data.payeeRules.push({ id: generateId(), pattern: payee, categoryId, createdAt: Date.now() });
+                        if (!exists) store.data.payeeRules.unshift({ id: generateId(), pattern: payee, categoryId, createdAt: Date.now() });
                     }
                 }
                 if (cleared) store.data.settings.lastReconciled = getTodayLocalISO();
@@ -6025,7 +6094,10 @@
                         <div class="p-5">
                             <div class="flex flex-wrap items-start justify-between gap-2 mb-4">
                                 <p class="text-xs text-gray-500">Si el concepto contiene el texto indicado (sin distinguir mayúsculas ni tildes), se asignará la categoría automáticamente. Si coincide con dos reglas, <strong>gana la primera de la lista</strong>.</p>
-                                <button type="button" onclick="settingsApp.openRuleSuggestions()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold shrink-0"><i class="fa-solid fa-sparkles mr-1"></i>Sugerir reglas</button>
+                                <div class="flex flex-wrap items-center gap-1.5 shrink-0">
+                                    <button type="button" onclick="settingsApp.openRuleAudit()" class="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 rounded-lg text-xs font-semibold shrink-0" title="Analizar reglas existentes en busca de conflictos de prioridad, duplicados, categorías eliminadas o reglas sin uso"><i class="fa-solid fa-stethoscope mr-1"></i>Revisar reglas</button>
+                                    <button type="button" onclick="settingsApp.openRuleSuggestions()" class="px-3 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-lg text-xs font-semibold shrink-0"><i class="fa-solid fa-sparkles mr-1"></i>Sugerir reglas</button>
+                                </div>
                             </div>
                             <div class="flex flex-col sm:flex-row gap-2 mb-3">
                                 <input type="text" id="rule-pattern" placeholder="Texto en concepto (ej. REPSOL, MERCADONA)" class="border border-gray-300 rounded-lg px-3 py-2 text-sm flex-1">
@@ -6056,8 +6128,8 @@
                 const categoryId = document.getElementById('rule-cat')?.value || '';
                 if (!pattern || !categoryId) return ui.showToast('Indica un texto y una categoría', 'error');
                 if (!Array.isArray(store.data.payeeRules)) store.data.payeeRules = [];
-                store.data.payeeRules.push({ id: generateId(), pattern, categoryId, createdAt: Date.now() });
-                store.save(); app.render(); ui.showToast('Regla añadida', 'success');
+                store.data.payeeRules.unshift({ id: generateId(), pattern, categoryId, createdAt: Date.now() });
+                store.save(); app.render(); ui.showToast('Regla añadida al inicio (máxima prioridad)', 'success');
             },
             openEditRule: (id) => {
                 const r = (store.data.payeeRules || []).find(x => x.id === id);
@@ -6107,6 +6179,222 @@
             deleteRule: (id) => {
                 store.data.payeeRules = (store.data.payeeRules || []).filter(r => r.id !== id);
                 store.save(); app.render();
+            },
+            analyzeRules: () => {
+                const rules = store.data.payeeRules || [];
+                const txs = (store.data.transactions || []).filter(t => t.type !== 'transfer');
+                const idx = engine.getIndex();
+                const normTxs = txs.map(t => ({ t, norm: engine.normalizePayee(t.payee) }));
+
+                const seenNorm = new Map();
+                const duplicates = [];
+                const shadowed = [];
+                const orphans = [];
+                const tooShort = [];
+                const unused = [];
+                const matchCounts = new Map();
+
+                for (let i = 0; i < rules.length; i++) {
+                    const r = rules[i];
+                    const norm = engine.normalizePayee(r.pattern);
+                    if (!idx.categoryMap[r.categoryId]) {
+                        orphans.push({ rule: r, index: i });
+                    }
+                    if (!norm || norm.length < 3) {
+                        tooShort.push({ rule: r, index: i, len: norm.length });
+                    }
+                    if (norm) {
+                        if (seenNorm.has(norm)) {
+                            duplicates.push({ rule: r, index: i, firstRule: seenNorm.get(norm).rule, firstIndex: seenNorm.get(norm).index });
+                        } else {
+                            seenNorm.set(norm, { rule: r, index: i });
+                            for (let j = 0; j < i; j++) {
+                                const prev = rules[j];
+                                const prevNorm = engine.normalizePayee(prev.pattern);
+                                if (prevNorm && prevNorm !== norm && norm.includes(prevNorm)) {
+                                    shadowed.push({ rule: r, index: i, blocker: prev, blockerIndex: j, sameCat: prev.categoryId === r.categoryId });
+                                    break;
+                                }
+                            }
+                        }
+                        let cnt = 0;
+                        for (const nt of normTxs) {
+                            if (nt.norm && nt.norm.includes(norm)) cnt++;
+                        }
+                        matchCounts.set(r.id, cnt);
+                        if (cnt === 0) unused.push({ rule: r, index: i });
+                    } else {
+                        matchCounts.set(r.id, 0);
+                        unused.push({ rule: r, index: i });
+                    }
+                }
+
+                let pendingUncat = 0;
+                let pendingRecat = 0;
+                for (const t of txs) {
+                    const sug = engine.suggestCategory(t.payee);
+                    if (!sug) continue;
+                    if (!t.categoryId) pendingUncat++;
+                    else if (sug !== t.categoryId) pendingRecat++;
+                }
+
+                return { rules, duplicates, shadowed, orphans, tooShort, unused, matchCounts, pendingUncat, pendingRecat };
+            },
+            auditMoveBefore: (ruleId, blockerId) => {
+                const list = store.data.payeeRules;
+                if (!Array.isArray(list)) return;
+                const from = list.findIndex(r => r.id === ruleId);
+                const to = list.findIndex(r => r.id === blockerId);
+                if (from < 0 || to < 0 || from <= to) return;
+                store.pushUndo('Reordenar prioridad de regla');
+                const [item] = list.splice(from, 1);
+                list.splice(to, 0, item);
+                store.save();
+                app.render();
+                ui.showToast(`Regla «${item.pattern}» movida por encima en prioridad`, 'success');
+                settingsApp.openRuleAudit();
+            },
+            auditDeleteRule: (ruleId) => {
+                const r = (store.data.payeeRules || []).find(x => x.id === ruleId);
+                if (!r) return;
+                store.pushUndo(`Eliminar regla "${r.pattern}"`);
+                store.data.payeeRules = (store.data.payeeRules || []).filter(x => x.id !== ruleId);
+                store.save();
+                app.render();
+                ui.showToast(`Regla «${r.pattern}» eliminada`, 'info');
+                settingsApp.openRuleAudit();
+            },
+            auditDeleteByIds: (ids, label = 'reglas') => {
+                const idSet = new Set(ids || []);
+                if (!idSet.size) return;
+                const before = (store.data.payeeRules || []).length;
+                store.pushUndo(`Limpiar ${idSet.size} ${label}`);
+                store.data.payeeRules = (store.data.payeeRules || []).filter(r => !idSet.has(r.id));
+                const removed = before - store.data.payeeRules.length;
+                store.save();
+                app.render();
+                ui.showToast(`${removed} ${label} eliminada(s)`, 'success');
+                settingsApp.openRuleAudit();
+            },
+            openRuleAudit: () => {
+                if (!Array.isArray(store.data.payeeRules) || store.data.payeeRules.length === 0) {
+                    return ui.showToast('Aún no hay reglas creadas para revisar', 'info');
+                }
+                const a = settingsApp.analyzeRules();
+                const idx = engine.getIndex();
+                const fmtCat = (id) => {
+                    const c = idx.categoryMap[id];
+                    if (!c) return 'Categoría eliminada';
+                    const g = c.groupId ? (idx.groupMap[c.groupId]?.name || '') : '';
+                    return g ? `${g} › ${c.name}` : c.name;
+                };
+                const totalIssues = a.duplicates.length + a.shadowed.length + a.orphans.length + a.tooShort.length + a.unused.length;
+                let body = `<div class="space-y-4 text-xs">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+                        <div class="bg-gray-50 border rounded-lg p-2"><div class="text-[10px] uppercase text-gray-500">Total reglas</div><div class="text-base font-bold text-gray-900">${a.rules.length}</div></div>
+                        <div class="${a.shadowed.length ? 'bg-amber-50 border-amber-200' : 'bg-gray-50 border-gray-200'} border rounded-lg p-2"><div class="text-[10px] uppercase text-gray-500">Sombreadas</div><div class="text-base font-bold ${a.shadowed.length ? 'text-amber-700' : 'text-gray-400'}">${a.shadowed.length}</div></div>
+                        <div class="${(a.duplicates.length + a.orphans.length) ? 'bg-red-50 border-red-200' : 'bg-gray-50 border-gray-200'} border rounded-lg p-2"><div class="text-[10px] uppercase text-gray-500">Dupl. / Huérf.</div><div class="text-base font-bold ${(a.duplicates.length + a.orphans.length) ? 'text-red-600' : 'text-gray-400'}">${a.duplicates.length + a.orphans.length}</div></div>
+                        <div class="${a.unused.length ? 'bg-slate-50 border-slate-300' : 'bg-gray-50 border-gray-200'} border rounded-lg p-2"><div class="text-[10px] uppercase text-gray-500">Sin uso</div><div class="text-base font-bold ${a.unused.length ? 'text-slate-700' : 'text-gray-400'}">${a.unused.length}</div></div>
+                    </div>`;
+
+                if (a.pendingUncat > 0 || a.pendingRecat > 0) {
+                    body += `<div class="bg-indigo-50 border border-indigo-200 rounded-lg p-3 flex flex-wrap items-center justify-between gap-2 text-indigo-900">
+                        <span><i class="fa-solid fa-wand-magic-sparkles mr-1"></i>Según tus reglas actuales hay <strong>${a.pendingUncat}</strong> mov. sin categoría y <strong>${a.pendingRecat}</strong> ya categorizados que cambiarían.</span>
+                        <button type="button" onclick="ui.closeModal(); app.applyRulesToExisting();" class="px-2.5 py-1 bg-indigo-600 hover:bg-indigo-700 text-white rounded-md font-semibold shrink-0">Revisar y aplicar</button>
+                    </div>`;
+                }
+
+                if (totalIssues === 0) {
+                    body += `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-4 text-center">
+                        <i class="fa-solid fa-circle-check text-xl mb-1 block"></i>
+                        <div class="font-bold text-sm">¡Todo limpio!</div>
+                        <p class="mt-0.5 text-emerald-700">No se detectaron conflictos de prioridad, duplicados, categorías eliminadas ni reglas sin uso.</p>
+                    </div>`;
+                }
+
+                if (a.shadowed.length > 0) {
+                    body += `<div class="border border-amber-200 rounded-lg overflow-hidden">
+                        <div class="bg-amber-50 px-3 py-2 font-bold text-amber-900 flex items-center justify-between"><span><i class="fa-solid fa-layer-group mr-1"></i>Conflictos de prioridad / reglas sombreadas (${a.shadowed.length})</span><span class="text-[10px] font-normal">Una regla anterior captura este texto</span></div>
+                        <div class="divide-y divide-amber-100 max-h-48 overflow-y-auto bg-white">
+                            ${a.shadowed.map(s => `<div class="p-2.5 flex flex-wrap items-center justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div><span class="font-mono bg-gray-100 px-1.5 py-0.5 rounded">#${s.index + 1} ${escapeHtml(s.rule.pattern)}</span> → <strong>${escapeHtml(fmtCat(s.rule.categoryId))}</strong></div>
+                                    <div class="text-[11px] text-amber-800 mt-0.5">Tapada por <span class="font-mono bg-amber-50 px-1 rounded">#${s.blockerIndex + 1} ${escapeHtml(s.blocker.pattern)}</span> → ${escapeHtml(fmtCat(s.blocker.categoryId))}${s.sameCat ? ' <em>(misma categoría: redundante)</em>' : ''}</div>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    ${s.sameCat
+                                        ? `<button type="button" onclick="settingsApp.auditDeleteRule('${escapeHtml(s.rule.id)}')" class="px-2 py-1 bg-white border border-red-200 hover:bg-red-50 text-red-700 rounded font-semibold">Eliminar redundante</button>`
+                                        : `<button type="button" onclick="settingsApp.auditMoveBefore('${escapeHtml(s.rule.id)}', '${escapeHtml(s.blocker.id)}')" class="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded font-semibold"><i class="fa-solid fa-arrow-up mr-1"></i>Subir por encima</button>`}
+                                </div>
+                            </div>`).join('')}
+                        </div>
+                    </div>`;
+                }
+
+                if (a.duplicates.length > 0) {
+                    const dupIds = a.duplicates.map(d => d.rule.id);
+                    body += `<div class="border border-red-200 rounded-lg overflow-hidden">
+                        <div class="bg-red-50 px-3 py-2 font-bold text-red-900 flex items-center justify-between gap-2">
+                            <span><i class="fa-solid fa-clone mr-1"></i>Reglas duplicadas (${a.duplicates.length})</span>
+                            <button type="button" onclick='settingsApp.auditDeleteByIds(${JSON.stringify(dupIds)}, "duplicada")' class="px-2 py-0.5 bg-red-600 hover:bg-red-700 text-white rounded text-[10px] font-semibold">Eliminar todas</button>
+                        </div>
+                        <div class="divide-y divide-red-100 max-h-40 overflow-y-auto bg-white">
+                            ${a.duplicates.map(d => `<div class="p-2.5 flex items-center justify-between gap-2">
+                                <div class="min-w-0"><span class="font-mono bg-gray-100 px-1.5 py-0.5 rounded">#${d.index + 1} ${escapeHtml(d.rule.pattern)}</span> → ${escapeHtml(fmtCat(d.rule.categoryId))} <span class="text-gray-400">(duplica #${d.firstIndex + 1})</span></div>
+                                <button type="button" onclick="settingsApp.auditDeleteRule('${escapeHtml(d.rule.id)}')" class="px-2 py-1 text-red-600 hover:bg-red-50 border border-red-200 rounded font-semibold shrink-0">Eliminar</button>
+                            </div>`).join('')}
+                        </div>
+                    </div>`;
+                }
+
+                if (a.orphans.length > 0) {
+                    const orphIds = a.orphans.map(o => o.rule.id);
+                    body += `<div class="border border-red-200 rounded-lg overflow-hidden">
+                        <div class="bg-red-50 px-3 py-2 font-bold text-red-900 flex items-center justify-between gap-2">
+                            <span><i class="fa-solid fa-link-slash mr-1"></i>Categoría eliminada (${a.orphans.length})</span>
+                            <button type="button" onclick='settingsApp.auditDeleteByIds(${JSON.stringify(orphIds)}, "huérfana")' class="px-2 py-0.5 bg-red-600 hover:bg-red-700 text-white rounded text-[10px] font-semibold">Eliminar todas</button>
+                        </div>
+                        <div class="divide-y divide-red-100 max-h-36 overflow-y-auto bg-white">
+                            ${a.orphans.map(o => `<div class="p-2.5 flex items-center justify-between gap-2">
+                                <span class="font-mono bg-gray-100 px-1.5 py-0.5 rounded">#${o.index + 1} ${escapeHtml(o.rule.pattern)}</span>
+                                <div class="flex gap-1.5 shrink-0">
+                                    <button type="button" onclick="ui.closeModal(); settingsApp.openEditRule('${escapeHtml(o.rule.id)}')" class="px-2 py-1 border rounded hover:bg-gray-50 font-medium">Editar</button>
+                                    <button type="button" onclick="settingsApp.auditDeleteRule('${escapeHtml(o.rule.id)}')" class="px-2 py-1 text-red-600 border border-red-200 hover:bg-red-50 rounded font-semibold">Eliminar</button>
+                                </div>
+                            </div>`).join('')}
+                        </div>
+                    </div>`;
+                }
+
+                if (a.tooShort.length > 0) {
+                    body += `<div class="border border-orange-200 rounded-lg overflow-hidden">
+                        <div class="bg-orange-50 px-3 py-2 font-bold text-orange-900"><i class="fa-solid fa-triangle-exclamation mr-1"></i>Patrones muy cortos (&lt; 3 letras, riesgo de falsos positivos: ${a.tooShort.length})</div>
+                        <div class="divide-y divide-orange-100 max-h-32 overflow-y-auto bg-white">
+                            ${a.tooShort.map(s => `<div class="p-2.5 flex items-center justify-between gap-2">
+                                <span><span class="font-mono bg-gray-100 px-1.5 py-0.5 rounded">#${s.index + 1} ${escapeHtml(s.rule.pattern)}</span> → ${escapeHtml(fmtCat(s.rule.categoryId))}</span>
+                                <button type="button" onclick="ui.closeModal(); settingsApp.openEditRule('${escapeHtml(s.rule.id)}')" class="px-2 py-1 border rounded hover:bg-gray-50 font-medium shrink-0">Editar</button>
+                            </div>`).join('')}
+                        </div>
+                    </div>`;
+                }
+
+                if (a.unused.length > 0) {
+                    body += `<div class="border border-slate-200 rounded-lg overflow-hidden">
+                        <div class="bg-slate-50 px-3 py-2 font-bold text-slate-700"><i class="fa-regular fa-eye-slash mr-1"></i>Reglas sin coincidencias actuales (${a.unused.length})</div>
+                        <div class="divide-y divide-slate-100 max-h-40 overflow-y-auto bg-white">
+                            ${a.unused.map(u => `<div class="p-2.5 flex items-center justify-between gap-2">
+                                <span class="min-w-0 truncate"><span class="font-mono bg-gray-100 px-1.5 py-0.5 rounded">#${u.index + 1} ${escapeHtml(u.rule.pattern)}</span> → ${escapeHtml(fmtCat(u.rule.categoryId))}</span>
+                                <div class="flex gap-1.5 shrink-0">
+                                    <button type="button" onclick="ui.closeModal(); settingsApp.openEditRule('${escapeHtml(u.rule.id)}')" class="px-2 py-1 border rounded hover:bg-gray-50 font-medium">Editar</button>
+                                    <button type="button" onclick="settingsApp.auditDeleteRule('${escapeHtml(u.rule.id)}')" class="px-2 py-1 text-red-600 border border-red-200 hover:bg-red-50 rounded font-semibold">Eliminar</button>
+                                </div>
+                            </div>`).join('')}
+                        </div>
+                    </div>`;
+                }
+
+                body += `</div>`;
+                ui.showModal('Auditoría y Mejora de Reglas', body, `<button type="button" onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-2xl');
             },
             moveRule: (id, delta) => {
                 const list = store.data.payeeRules;
@@ -8095,7 +8383,8 @@
                                         <li><strong>Variable (Absorbe):</strong> ej. Supermercado. Si sobran 30 € este mes, el próximo auto-asignar solo añade lo que falte para llegar a la meta.</li>
                                         <li><strong>Fijo (No absorbe):</strong> ej. Alquiler o Internet. Cada mes asigna la cuota fija completa.</li>
                                         <li><strong>Acumulativo / Objetivo con fecha:</strong> ej. Seguro anual o Vacaciones. Va sumando mes a mes y calcula cuánto aportar según los meses restantes.</li>
-                                        <li><strong>Alias familiar y Reglas editables/ordenables:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) sin distinguir mayúsculas ni tildes. Puedes <strong>editar (<i class="fa-solid fa-pen-to-square"></i>)</strong> el texto o la categoría, <strong>ordenarlas por nombre, categoría o fecha de creación</strong> y ajustar la prioridad con <code>↑ / ↓</code>.</li>
+                                        <li><strong>Alias familiar y Reglas editables/ordenables:</strong> define tu nombre en este dispositivo (ej. <em>Ana</em>) y crea reglas (ej. <code>MERCADONA → Supermercado</code>) sin distinguir mayúsculas ni tildes. Las reglas nuevas se añaden <strong>al principio</strong> (máxima prioridad). Puedes <strong>editar (<i class="fa-solid fa-pen-to-square"></i>)</strong> el texto o la categoría, <strong>ordenarlas por nombre, categoría o fecha de creación</strong> y ajustar la prioridad con <code>↑ / ↓</code>.</li>
+                                        <li><strong>Revisar reglas (auditoría):</strong> en <em>Ajustes y Reglas</em>, pulsa <strong>Revisar reglas</strong> para detectar conflictos de prioridad (reglas más específicas tapadas por otras más genéricas), duplicados, categorías eliminadas, patrones muy cortos (&lt; 3 letras) y reglas sin uso, con acciones rápidas (<em>Subir por encima</em>, <em>Eliminar</em>) y soporte de <em>Deshacer</em>. Además, el botón <strong>Aplicar reglas</strong> en <em>Transacciones</em> muestra una vista previa para recategorizar también movimientos que ya tenían categoría.</li>
                                         <li><strong>Unificar y Autoasignar:</strong> en <em>Ajustes y Reglas</em>, pulsa <strong>Unificar y Autoasignar</strong> para fusionar categorías duplicadas (ej. <em>Gasolina → Combustible y Peajes</em>, <em>Luz → Electricidad</em>) en una estructura única coherente, actualizando automáticamente <strong>movimientos, reglas (sin duplicados), asignaciones del presupuesto y recurrentes</strong> (con soporte de <em>Deshacer</em>).</li>
                                     </ul>
                                 </div>
@@ -8189,7 +8478,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.9)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.10)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8233,7 +8522,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.9</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.10</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8241,7 +8530,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.9)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.10)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
