@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.10</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.11</span>
                 </h1>
             </div>
             
@@ -2205,7 +2205,9 @@
                         : currencyEngine.toBase(amount, srcCurr, t.fxRateToBase);
 
                     if (month) {
-                        cashByMonth[month] = (cashByMonth[month] || 0) + amountBase;
+                        if (srcAcc?.type === 'checking') {
+                            cashByMonth[month] = (cashByMonth[month] || 0) + amountBase;
+                        }
                         if (t.categoryId) {
                             if (!activityByMonthCat[month]) activityByMonthCat[month] = {};
                             activityByMonthCat[month][t.categoryId] = (activityByMonthCat[month][t.categoryId] || 0) + amountBase;
@@ -3224,19 +3226,33 @@
                         <button type="button" onclick="store.data.settings.currentMonth='${realNowMonth}'; app.render();" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap transition-colors shrink-0"><i class="fa-solid fa-calendar-day mr-1"></i>Ir al mes actual</button>
                     </div>` : '';
 
+                const tbaCov = getCheckingAndCreditCoverage(0);
+                const tbaShortfall = tba < 0 ? roundMoney(-tba) : 0;
+                const tbaOnCredit = !isPastMonth && tba < 0 && tbaCov.hasCreditLimit && tbaShortfall <= tbaCov.creditAvailable;
+                const tbaCreditRem = roundMoney(tbaCov.creditAvailable - tbaShortfall);
+                const heroBgCls = isPastMonth
+                    ? 'bg-slate-800 border border-slate-600'
+                    : (tba >= 0 ? 'bg-emerald-600' : (tbaOnCredit ? 'bg-amber-600' : 'bg-red-600'));
+                const creditNoticeHtml = (!isPastMonth && tba < 0)
+                    ? (tbaOnCredit
+                        ? `<div class="mt-2 inline-flex flex-wrap items-center gap-1.5 text-xs bg-black/20 border border-white/20 rounded-lg px-2.5 py-1 text-amber-50"><i class="fa-solid fa-credit-card"></i><strong>Financiando a crédito: ${formatCurrency(tbaShortfall)}</strong> · Crédito disp. restante: <strong>${formatCurrency(tbaCreditRem)}</strong> (de ${formatCurrency(tbaCov.creditAvailable)})</div>`
+                        : `<div class="mt-2 inline-flex flex-wrap items-center gap-1.5 text-xs bg-black/25 border border-white/20 rounded-lg px-2.5 py-1 text-red-50"><i class="fa-solid fa-triangle-exclamation"></i>${tbaCov.hasCreditLimit ? `<strong>Excede corrientes + límite de tarjetas:</strong> faltan ${formatCurrency(Math.abs(tbaCreditRem))} (crédito disp.: ${formatCurrency(tbaCov.creditAvailable)})` : `<strong>Déficit sobre cuentas corrientes:</strong> faltan ${formatCurrency(tbaShortfall)} (sin límite de crédito configurado en tarjetas)`}</div>`)
+                    : '';
+
                 let html = `<div class="max-w-5xl mx-auto space-y-4 pb-20 ${isPastMonth ? 'bg-slate-900/95 rounded-2xl p-4 sm:p-5 border border-slate-700 shadow-inner' : ''}">
                     <div class="sticky-bar space-y-2.5">
-                        <div class="${isPastMonth ? 'bg-slate-800 border border-slate-600' : (tba >= 0 ? 'bg-emerald-600' : 'bg-red-600')} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div class="${heroBgCls} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
                             <div class="flex-1 w-full">
-                                <h2 class="${isPastMonth ? 'text-slate-300' : 'text-emerald-100'} text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar${isPastMonth ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 normal-case"><i class="fa-solid fa-lock mr-1"></i>Histórico</span>' : ''}</h2>
+                                <h2 class="${isPastMonth ? 'text-slate-300' : 'text-white/85'} text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar${isPastMonth ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 normal-case"><i class="fa-solid fa-lock mr-1"></i>Histórico</span>' : (tbaOnCredit ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-black/20 text-amber-100 border border-white/20 normal-case"><i class="fa-solid fa-credit-card mr-1"></i>A crédito</span>' : '')}</h2>
                                 <div class="flex flex-col md:flex-row items-start md:items-end gap-3 md:gap-4 w-full">
                                     <div class="text-3xl md:text-5xl font-bold tracking-tight">${formatCurrency(tba)}</div>
                                     <div class="text-sm bg-black/15 px-3 py-1.5 rounded-lg flex items-center gap-2 w-full md:w-auto mt-1 md:mt-0 mb-0.5">
-                                        <span>Real: <span class="font-bold">${formatCurrency(realCash)}</span></span>
-                                        <span class="${isPastMonth ? 'text-slate-300 border-slate-500/40' : 'text-emerald-200 border-emerald-400/30'} border-l pl-2">Previsto (Ej. Nómina):</span>
-                                        <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" ${isPastMonth ? 'disabled title="No editable en meses anteriores al actual"' : `onchange="app.updateExpectedIncome('${month}', this.value)"`} class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-emerald-100/50 font-bold ${isPastMonth ? 'opacity-50 cursor-not-allowed' : ''}">
+                                        <span title="Solo cuentas corrientes (excluye ahorro, inversión, cripto, cash, préstamos e hipotecas)">Corrientes: <span class="font-bold">${formatCurrency(realCash)}</span></span>
+                                        <span class="${isPastMonth ? 'text-slate-300 border-slate-500/40' : 'text-white/80 border-white/30'} border-l pl-2">Previsto (Ej. Nómina):</span>
+                                        <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" ${isPastMonth ? 'disabled title="No editable en meses anteriores al actual"' : `onchange="app.updateExpectedIncome('${month}', this.value)"`} class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-white/50 font-bold ${isPastMonth ? 'opacity-50 cursor-not-allowed' : ''}">
                                     </div>
                                 </div>
+                                ${creditNoticeHtml}
                             </div>
                             <div class="flex flex-wrap sm:flex-col lg:flex-row items-stretch sm:items-end lg:items-center gap-2 shrink-0 w-full sm:w-auto">
                                 ${hist.monthsUsed >= 1 && !isPastMonth ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-4 py-2 rounded-lg text-white text-xs font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
@@ -8345,7 +8361,7 @@
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
                                     <h4 class="font-bold text-gray-800"><i class="fa-solid fa-envelope-open-text text-emerald-600 mr-1.5"></i>1. Presupuesto (Método Base Cero)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>El recuadro superior muestra el <strong>Disponible para Asignar</strong> (dinero real en cuentas + ingreso previsto como una nómina pendiente, menos lo ya repartido). El objetivo es dejarlo en <strong>0,00 €</strong> dando una función a cada euro.</li>
+                                        <li>El recuadro superior muestra el <strong>Disponible para Asignar</strong> calculado <strong>solo sobre cuentas corrientes</strong> (excluye ahorro, inversión, cripto, efectivo/cash, préstamos e hipotecas) más el ingreso previsto y menos lo ya repartido. El objetivo es dejarlo en <strong>0,00 €</strong>. Si asignas más que tu saldo líquido en corrientes, el banner avisa en <strong>ámbar</strong> de que estás <strong>financiando a crédito</strong> (descontando del límite disponible de tus tarjetas) o en <strong>rojo</strong> si supera también ese límite.</li>
                                         <li><strong>Grupo Ingresos separado:</strong> las categorías <em>Nómina 1</em>, <em>Nómina 2</em> e <em>Intereses</em> (se crean solo una vez; puedes borrarlas libremente sin que vuelvan a aparecer) y <em>Ingreso a asignar</em> si hay abonos sin categorizar aparecen en su propio bloque compactable <strong>Ingresos del mes</strong>, claramente separado de los sobres de gasto. Todo lo que entra en ellas <strong>alimenta directamente</strong> el <em>Disponible para Asignar</em> superior (no queda retenido en sobres).</li>
                                         <li><strong>Objetivos mensuales editables y media histórica:</strong> puedes modificar la <strong>Meta (€/mes)</strong> de cada categoría directamente desde <em>Presupuesto</em>. Pulsa <strong>Media (Xm)</strong> en una fila para igualar esa categoría a su gasto medio de los últimos meses, o el botón superior <strong>Metas = media</strong> para ajustar todas las categorías sin fecha límite de una vez (con soporte de <em>Deshacer</em>). En objetivos con fecha límite puedes pulsar el icono de lápiz para editarlos.</li>
                                         <li><strong>Auto-asignar:</strong> reparte automáticamente según las metas configuradas (en variables resta el sobrante del mes anterior; en objetivos con fecha calcula la cuota mensual necesaria).</li>
@@ -8478,7 +8494,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.10)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.11)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8522,7 +8538,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.10</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.11</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8530,7 +8546,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.10)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.11)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
