@@ -229,6 +229,55 @@
                 </div>
             </div>`;
         };
+        const getCheckingAndCreditCoverage = (neededAmount = 0) => {
+            const baseCurr = currencyEngine.getBaseCurrency();
+            let checkingLiquidity = 0;
+            let creditLimitTotal = 0;
+            let creditUsedTotal = 0;
+            let creditAvailable = 0;
+            let creditCardsCount = 0;
+            for (const a of (store.data?.accounts || [])) {
+                if (a.type === 'checking') {
+                    checkingLiquidity += engine.getAccountBalance(a.id);
+                } else if (a.type === 'credit') {
+                    const cs = getCreditStats(a);
+                    if (cs) {
+                        creditCardsCount++;
+                        const ac = currencyEngine.getAccountCurrency(a);
+                        const toBase = (v) => ac === baseCurr ? v : currencyEngine.toBase(v, ac);
+                        creditLimitTotal += toBase(cs.limit);
+                        creditUsedTotal += toBase(cs.used);
+                        creditAvailable += toBase(cs.available);
+                    }
+                }
+            }
+            checkingLiquidity = roundMoney(checkingLiquidity);
+            creditLimitTotal = roundMoney(creditLimitTotal);
+            creditUsedTotal = roundMoney(creditUsedTotal);
+            creditAvailable = roundMoney(creditAvailable);
+            const hasCreditLimit = creditLimitTotal > 0;
+            const needed = roundMoney(Math.max(0, Number(neededAmount) || 0));
+            const gap = roundMoney(checkingLiquidity - needed);
+            const creditNeeded = gap < 0 ? roundMoney(-gap) : 0;
+            const creditRemaining = roundMoney(creditAvailable - creditNeeded);
+            let status = 'covered';
+            if (gap < 0) {
+                status = (hasCreditLimit && creditNeeded <= creditAvailable) ? 'needs_credit' : 'exceeds_credit';
+            }
+            return {
+                checkingLiquidity,
+                creditLimitTotal,
+                creditUsedTotal,
+                creditAvailable,
+                creditCardsCount,
+                hasCreditLimit,
+                needed,
+                gap,
+                creditNeeded,
+                creditRemaining,
+                status
+            };
+        };
 
         // --- MOTOR DE INTERESES AUTOMÁTICOS (Ahorro · Lending · Staking) ---
         const INTEREST_FREQ_LABELS = {
@@ -3183,6 +3232,48 @@
                             <div class="flex-1 w-full flex items-center gap-1 overflow-x-auto hide-scrollbar">${budMonthBtns}</div>
                         </div>
                     </div>
+                    ${(() => {
+                        const expenseCats = (store.data.categories || []).filter(c => !engine.isIncomeCategory(c));
+                        const totalMonthlyTargets = roundMoney(expenseCats.reduce((s, c) => {
+                            if (c.targetDate && typeof c.targetDate === 'string' && c.targetDate.includes('-')) {
+                                return s + Math.max(0, engine.getMonthlyTarget(c, month));
+                            }
+                            return s + Math.max(0, Number(c.target) || 0);
+                        }, 0));
+                        const totalMonthAssigned = roundMoney(expenseCats.reduce((s, c) => s + Math.max(0, Number(store.data.allocations[month]?.[c.id]) || 0), 0));
+                        const neededBase = totalMonthlyTargets > 0 ? totalMonthlyTargets : totalMonthAssigned;
+                        const neededLabel = totalMonthlyTargets > 0 ? 'Previsión (metas)' : 'Asignado mes';
+                        const cov = getCheckingAndCreditCoverage(neededBase);
+                        let badgeCls, badgeIcon, badgeText;
+                        if (neededBase <= 0) {
+                            badgeCls = 'bg-gray-100 text-gray-600 border-gray-200';
+                            badgeIcon = 'fa-circle-info';
+                            badgeText = 'Sin metas ni asignaciones en este mes';
+                        } else if (cov.status === 'covered') {
+                            badgeCls = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                            badgeIcon = 'fa-circle-check';
+                            badgeText = `Cubierto con corrientes (+${formatCurrency(cov.gap)})`;
+                        } else if (cov.status === 'needs_credit') {
+                            badgeCls = 'bg-amber-50 text-amber-800 border-amber-200';
+                            badgeIcon = 'fa-credit-card';
+                            badgeText = `Requiere tarjeta: ${formatCurrency(cov.creditNeeded)} (quedan ${formatCurrency(cov.creditRemaining)} de límite)`;
+                        } else {
+                            badgeCls = 'bg-red-50 text-red-700 border-red-200';
+                            badgeIcon = 'fa-triangle-exclamation';
+                            badgeText = cov.hasCreditLimit
+                                ? `Excede corrientes + tarjetas (faltan ${formatCurrency(Math.abs(cov.creditRemaining))})`
+                                : `Faltan ${formatCurrency(cov.creditNeeded)} en corrientes`;
+                        }
+                        return `<div class="bg-white rounded-xl shadow-sm border border-gray-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-gray-600">
+                                <span title="Solo cuentas corrientes (no incluye efectivo/cash, ahorro ni inversión)"><i class="fa-solid fa-building-columns text-sky-600 mr-1"></i>Corrientes: <strong class="text-gray-900">${formatCurrency(cov.checkingLiquidity)}</strong></span>
+                                <span><i class="fa-solid fa-bullseye text-emerald-600 mr-1"></i>${neededLabel}: <strong class="text-gray-900">${formatCurrency(neededBase)}</strong></span>
+                                ${totalMonthlyTargets > 0 && totalMonthAssigned > 0 ? `<span class="text-gray-400">(Asignado: ${formatCurrency(totalMonthAssigned)})</span>` : ''}
+                                ${cov.hasCreditLimit ? `<span title="Límite total ${formatCurrency(cov.creditLimitTotal)} · Usado ${formatCurrency(cov.creditUsedTotal)}"><i class="fa-regular fa-credit-card text-indigo-600 mr-1"></i>Crédito disp.: <strong class="text-indigo-700">${formatCurrency(cov.creditAvailable)}</strong></span>` : ''}
+                            </div>
+                            <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border font-semibold ${badgeCls}"><i class="fa-solid ${badgeIcon}"></i>${badgeText}</span>
+                        </div>`;
+                    })()}
                     
                     ${incomeSectionHtml}
                     <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría / Objetivo mensual</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
@@ -3233,9 +3324,13 @@
                                 : `Objetivo: ${formatCurrency(c.target)} para ${tm}/${ty} (Sugiere: ${formatCurrency(monthlyReq)})`;
                             metaHtml = `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-400"><span>${goalText}</span><button type="button" onclick="settingsApp.openCategoryModal('${c.id}')" class="text-gray-400 hover:text-emerald-600" title="Editar objetivo"><i class="fa-solid fa-pen-to-square text-[10px]"></i></button></div>`;
                         } else {
+                            const baseRef = Number(c.baselineAvg) || 0;
+                            const baseLbl = c.baselineLabel || 'Ref.';
                             const avgBtn = avg > 0
                                 ? `<button type="button" onclick="app.adjustCategoryTargetToAvg('${c.id}')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${Math.abs((Number(c.target) || 0) - avg) < 0.01 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200'} transition-colors" title="Ajustar objetivo mensual a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced text-[9px]"></i>Media ${avgMonthsLbl}: ${formatCurrency(avg)}</button>`
-                                : '';
+                                : (baseRef > 0
+                                    ? `<button type="button" onclick="app.applyBaselineToTarget('${c.id}')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${Math.abs((Number(c.target) || 0) - baseRef) < 0.01 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'} transition-colors" title="Referencia congelada antes del reinicio. Pulsa para aplicarla como meta mensual."><i class="fa-solid fa-clock-rotate-left text-[9px]"></i>${escapeHtml(baseLbl)}: ${formatCurrency(baseRef)}</button>`
+                                    : '');
                             metaHtml = `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-500">
                                 <span class="text-gray-400">Meta:</span>
                                 <input type="number" step="0.01" min="0" value="${(Number(c.target) || 0).toFixed(2)}" onchange="app.updateCategoryTarget('${c.id}', this.value)" class="w-20 border border-gray-200 hover:border-gray-300 focus:border-emerald-500 rounded px-1.5 py-0.5 text-right text-[11px] text-gray-700 outline-none bg-white" title="Objetivo mensual (editable)">
@@ -3291,6 +3386,17 @@
                 store.save();
                 app.render();
                 ui.showToast(`Meta de «${engine.formatCategoryLabel(c.id)}» ajustada a la media (${formatCurrency(avg)})`, 'success');
+            },
+            applyBaselineToTarget: (catId) => {
+                const c = (store.data.categories || []).find(x => x.id === catId);
+                if (!c) return;
+                const ref = roundMoney(Number(c.baselineAvg) || 0);
+                if (ref <= 0) return;
+                store.pushUndo(`Aplicar referencia a meta (${c.name})`);
+                c.target = ref;
+                store.save();
+                app.render();
+                ui.showToast(`Meta de «${engine.formatCategoryLabel(c.id)}» ajustada a ${formatCurrency(ref)} (${c.baselineLabel || 'Ref.'})`, 'success');
             },
             adjustAllTargetsToAvg: () => {
                 const hist = advisor.getHistoricalAverages(6);
@@ -6992,6 +7098,7 @@
             _expectedIncome: '',
             _clearAll: true,
             _clearReviews: false,
+            _freezeBaseline: true,
             _saveSnapshot: true,
             _exportBackup: true,
             _autoAssign: false,
@@ -7009,6 +7116,7 @@
                     monthCloseApp._expectedIncome = '';
                     monthCloseApp._clearAll = true;
                     monthCloseApp._clearReviews = false;
+                    monthCloseApp._freezeBaseline = true;
                     monthCloseApp._saveSnapshot = true;
                     monthCloseApp._exportBackup = true;
                     monthCloseApp._autoAssign = false;
@@ -7348,6 +7456,10 @@
                                 <span>Ejecutar <strong>Auto-asignar</strong> en <strong>${nm}</strong> al terminar</span>
                             </label>
                             ${mode === 'fresh' ? `<label class="flex items-center gap-2 bg-white border rounded-lg p-2.5 cursor-pointer">
+                                <input type="checkbox" ${monthCloseApp._freezeBaseline ? 'checked' : ''} onchange="monthCloseApp._freezeBaseline = this.checked">
+                                <span>Guardar <strong>referencia de gasto medio (6m)</strong> en cada categoría antes de vaciar el histórico</span>
+                            </label>
+                            <label class="flex items-center gap-2 bg-white border rounded-lg p-2.5 cursor-pointer">
                                 <input type="checkbox" ${monthCloseApp._clearReviews ? 'checked' : ''} onchange="monthCloseApp._clearReviews = this.checked">
                                 <span>Vaciar también el historial de revisiones</span>
                             </label>` : ''}
@@ -7391,6 +7503,20 @@
                 store.pushUndo(mode === 'fresh' ? `Reinicio periodo ${nm}` : `Cierre mensual ${cm} → ${nm}`);
 
                 if (mode === 'fresh') {
+                    if (monthCloseApp._freezeBaseline && typeof advisor !== 'undefined' && typeof advisor.getHistoricalAverages === 'function') {
+                        const hist = advisor.getHistoricalAverages(6);
+                        if (hist.monthsUsed >= 1) {
+                            const refYear = cm.slice(0, 4);
+                            (store.data.categories || []).forEach(c => {
+                                if (engine.isIncomeCategory(c)) return;
+                                const avg = roundMoney(hist.byCategory[c.id] || 0);
+                                if (avg > 0) {
+                                    c.baselineAvg = avg;
+                                    c.baselineLabel = `Ref. ${refYear} (${hist.monthsUsed}m)`;
+                                }
+                            });
+                        }
+                    }
                     const openingDate = `${nm}-01`;
                     const openingTxs = [];
                     (store.data.accounts || []).forEach(a => {
@@ -11303,7 +11429,34 @@
                             </button>
                         </div>
 
-                        ${fc.valleyMonths.length > 0 ? `<div class="bg-red-50 border border-red-200 text-red-800 rounded-xl p-3 text-xs"><i class="fa-solid fa-triangle-exclamation mr-1"></i><strong>Alerta de tesorería:</strong> el saldo proyectado cae en negativo en ${fc.valleyMonths.slice(0, 4).map(m => planning.formatMonthShort(m)).join(', ')}.</div>` : ''}
+                        ${(() => {
+                            const covNow = getCheckingAndCreditCoverage(0);
+                            let runChk = covNow.checkingLiquidity;
+                            let minChk = runChk;
+                            const chkValleys = [];
+                            fc.months.forEach((mStr, i) => {
+                                runChk = roundMoney(runChk + (Number(fc.totalsNet[i]) || 0));
+                                if (runChk < minChk) minChk = runChk;
+                                if (runChk < 0) chkValleys.push(mStr);
+                            });
+                            if (chkValleys.length === 0) {
+                                return `<div class="bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl p-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                                    <span><i class="fa-solid fa-circle-check mr-1"></i><strong>Cobertura OK (corrientes):</strong> con tu saldo en cuentas corrientes (${formatCurrency(covNow.checkingLiquidity)}) cubres todo el horizonte sin necesitar tarjetas de crédito.</span>
+                                    ${covNow.hasCreditLimit ? `<span class="text-emerald-700 font-medium"><i class="fa-regular fa-credit-card mr-1"></i>Límite disp.: ${formatCurrency(covNow.creditAvailable)}</span>` : ''}
+                                </div>`;
+                            }
+                            const maxGap = roundMoney(-minChk);
+                            const coveredByCard = covNow.hasCreditLimit && maxGap <= covNow.creditAvailable;
+                            const cardLeft = roundMoney(covNow.creditAvailable - maxGap);
+                            const cls = coveredByCard ? 'bg-amber-50 border-amber-200 text-amber-900' : 'bg-red-50 border-red-200 text-red-800';
+                            const icon = coveredByCard ? 'fa-credit-card' : 'fa-triangle-exclamation';
+                            const cardMsg = covNow.hasCreditLimit
+                                ? (coveredByCard
+                                    ? `Con tus tarjetas (disp. ${formatCurrency(covNow.creditAvailable)}) cubres el bache y sobran ${formatCurrency(cardLeft)}.`
+                                    : `Supera también el límite disponible en tarjetas (${formatCurrency(covNow.creditAvailable)}); faltan ${formatCurrency(Math.abs(cardLeft))}.`)
+                                : `No hay límite de crédito configurado en tus tarjetas para evaluar cobertura.`;
+                            return `<div class="${cls} border rounded-xl p-3 text-xs"><i class="fa-solid ${icon} mr-1"></i><strong>Alerta de tesorería (corrientes):</strong> el saldo proyectado cae en negativo en ${chkValleys.slice(0, 4).map(m => planning.formatMonthShort(m)).join(', ')} (mínimo: <strong>${formatCurrency(minChk)}</strong>, necesidad máxima: <strong>${formatCurrency(maxGap)}</strong>). ${cardMsg}</div>`;
+                        })()}
 
                         <!-- Gráfico -->
                         <div class="bg-white rounded-xl shadow-sm border p-5">
