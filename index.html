@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet text-sm sm:text-base"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden md:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.12</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.13</span>
                 </h1>
             </div>
             
@@ -278,6 +278,107 @@
             };
         };
         const isPastMonthStr = (mStr) => /^\d{4}-\d{2}$/.test(String(mStr || '')) && String(mStr) < getMonthString(new Date());
+        const isOpeningBalanceTx = (t) => !!(t && (t.isOpeningBalance === true || /^saldo\s+inicial\b/i.test(String(t.payee || '').trim())));
+
+        // --- MOTOR DE LIQUIDACIÓN AUTOMÁTICA DE TARJETAS DE CRÉDITO (100% mes anterior) ---
+        const creditAutoPayEngine = {
+            getBalanceAsOf: (accountId, maxDateISO) => {
+                let bal = 0;
+                const accs = store.data?.accounts || [];
+                const accMap = new Map(accs.map(a => [a.id, a]));
+                const baseCurr = currencyEngine.getBaseCurrency();
+                for (const t of (store.data?.transactions || [])) {
+                    if (!t.date || t.date > maxDateISO) continue;
+                    const amt = Number(t.amount) || 0;
+                    if (t.type === 'transfer' && t.transferAccountId) {
+                        const mag = Math.abs(amt);
+                        if (t.accountId === accountId) bal -= mag;
+                        if (t.transferAccountId === accountId) {
+                            const srcAcc = accMap.get(t.accountId);
+                            const dstAcc = accMap.get(t.transferAccountId);
+                            const srcCurr = currencyEngine.normalizeCode(t.currency || srcAcc?.currency || baseCurr);
+                            const dstCurr = currencyEngine.normalizeCode(dstAcc?.currency || baseCurr);
+                            const toMag = (t.toAmount !== undefined && t.toAmount !== null && Number(t.toAmount) > 0)
+                                ? Math.abs(Number(t.toAmount))
+                                : (srcCurr === dstCurr
+                                    ? mag
+                                    : (currencyEngine.hasRate(srcCurr) && currencyEngine.hasRate(dstCurr)
+                                        ? currencyEngine.toBase(mag, srcCurr, t.fxRateToBase) / (currencyEngine.getRateToBase(dstCurr) || 1)
+                                        : mag));
+                            bal += toMag;
+                        }
+                    } else if (t.accountId === accountId) {
+                        bal += amt;
+                    }
+                }
+                return roundMoney(bal);
+            },
+            processDue: ({ silent = false } = {}) => {
+                if (!store.data?.settings?.isAdmin) return { count: 0, total: 0 };
+                const today = getTodayLocalISO();
+                const curMonth = today.slice(0, 7);
+                const prevMonth = getPrevMonthString(curMonth);
+                const prevEnd = getLastDayOfMonth(prevMonth);
+                const accs = store.data?.accounts || [];
+                const accMap = new Map(accs.map(a => [a.id, a]));
+                const existingKeys = new Set(
+                    (store.data?.transactions || []).filter(t => t.autoCreditPayKey).map(t => t.autoCreditPayKey)
+                );
+                let count = 0;
+                let totalBase = 0;
+                const baseCurr = currencyEngine.getBaseCurrency();
+                for (const acc of accs) {
+                    if (acc.type !== 'credit') continue;
+                    const ap = acc.autoPay;
+                    if (!ap || !ap.enabled || !ap.sourceAccountId) continue;
+                    const srcAcc = accMap.get(ap.sourceAccountId);
+                    if (!srcAcc || srcAcc.id === acc.id) continue;
+                    const day = Math.min(28, Math.max(1, parseInt(ap.dayOfMonth, 10) || 1));
+                    const chargeDate = `${curMonth}-${String(day).padStart(2, '0')}`;
+                    if (today < chargeDate) continue;
+                    const key = `${acc.id}|${prevMonth}`;
+                    if (existingKeys.has(key)) continue;
+                    const prevBal = creditAutoPayEngine.getBalanceAsOf(acc.id, prevEnd);
+                    if (prevBal >= -0.005) continue;
+                    const owedCard = roundMoney(-prevBal);
+                    const srcCurr = currencyEngine.getAccountCurrency(srcAcc);
+                    const cardCurr = currencyEngine.getAccountCurrency(acc);
+                    const owedSrc = srcCurr === cardCurr
+                        ? owedCard
+                        : (currencyEngine.hasRate(srcCurr) && currencyEngine.hasRate(cardCurr)
+                            ? roundMoney(currencyEngine.toBase(owedCard, cardCurr) / (currencyEngine.getRateToBase(srcCurr) || 1))
+                            : owedCard);
+                    store.data.transactions.push({
+                        id: generateId(),
+                        date: chargeDate,
+                        payee: `Liquidación automática ${acc.name} (${prevMonth})`,
+                        type: 'transfer',
+                        categoryId: null,
+                        accountId: srcAcc.id,
+                        transferAccountId: acc.id,
+                        currency: srcCurr,
+                        amount: owedSrc,
+                        toAmount: owedCard,
+                        cleared: true,
+                        autoCreditPayKey: key,
+                        author: getFamilyAuthor() || undefined
+                    });
+                    existingKeys.add(key);
+                    count++;
+                    totalBase = roundMoney(totalBase + (cardCurr === baseCurr ? owedCard : currencyEngine.toBase(owedCard, cardCurr)));
+                }
+                if (count > 0) {
+                    store.save();
+                    if (!silent) {
+                        app.render();
+                        ui.showToast(`${count} liquidación(es) automática(s) de tarjeta registrada(s) (${formatCurrency(totalBase)})`, 'success');
+                    }
+                } else if (!silent) {
+                    ui.showToast('No hay liquidaciones de tarjeta pendientes para este mes', 'info');
+                }
+                return { count, total: totalBase };
+            }
+        };
 
         // --- MOTOR DE INTERESES AUTOMÁTICOS (Ahorro · Lending · Staking) ---
         const INTEREST_FREQ_LABELS = {
@@ -2514,6 +2615,10 @@
                         if (res.count > 0) {
                             setTimeout(() => ui.showToast(`${res.count} abono(s) automático(s) de intereses/staking registrados`, 'success'), 400);
                         }
+                        const cpRes = creditAutoPayEngine.processDue({ silent: true });
+                        if (cpRes.count > 0) {
+                            setTimeout(() => ui.showToast(`${cpRes.count} liquidación(es) automática(s) de tarjeta registradas`, 'success'), 600);
+                        }
                     }
                     document.getElementById('mode-toggle').checked = !!store.data.settings.isAdmin;
                 }
@@ -3042,7 +3147,13 @@
                     });
                 });
                 const uncatIncMonth = roundMoney((store.data.transactions || [])
-                    .filter(t => t.type !== 'transfer' && t.date?.startsWith(month) && Number(t.amount) > 0 && !t.categoryId)
+                    .filter(t => {
+                        if (t.type === 'transfer' || !t.date?.startsWith(month) || !(Number(t.amount) > 0) || t.categoryId) return false;
+                        if (isOpeningBalanceTx(t)) return false;
+                        const acc = (store.data.accounts || []).find(a => a.id === t.accountId);
+                        if (acc && isInvestmentAccountType(acc.type)) return false;
+                        return true;
+                    })
                     .reduce((s, t) => s + Number(t.amount), 0));
                 if (uncatIncMonth > 0) {
                     totalIncMonth = roundMoney(totalIncMonth + uncatIncMonth);
@@ -3186,7 +3297,13 @@
                     });
                 });
                 const uncatIncMonth = roundMoney((store.data.transactions || [])
-                    .filter(t => t.type !== 'transfer' && t.date?.startsWith(month) && Number(t.amount) > 0 && !t.categoryId)
+                    .filter(t => {
+                        if (t.type === 'transfer' || !t.date?.startsWith(month) || !(Number(t.amount) > 0) || t.categoryId) return false;
+                        if (isOpeningBalanceTx(t)) return false;
+                        const acc = (store.data.accounts || []).find(a => a.id === t.accountId);
+                        if (acc && isInvestmentAccountType(acc.type)) return false;
+                        return true;
+                    })
                     .reduce((s, t) => s + Number(t.amount), 0));
                 if (uncatIncMonth > 0) {
                     totalIncMonth = roundMoney(totalIncMonth + uncatIncMonth);
@@ -7167,10 +7284,32 @@
                             </div>
                         </div>
 
-                        <div id="acc-credit-box" class="${a.type === 'credit' ? '' : 'hidden'} bg-sky-50/70 border border-sky-200 rounded-xl p-3.5 space-y-2">
-                            <label class="block text-xs font-bold text-sky-900"><i class="fa-regular fa-credit-card mr-1 text-sky-600"></i>Límite de crédito (opcional)</label>
-                            <input type="number" step="0.01" min="0" id="acc-credit-limit" value="${Number(a.creditLimit) > 0 ? Number(a.creditLimit) : ''}" placeholder="Ej. 4500" class="w-full border border-sky-300 rounded-lg p-2 text-sm bg-white">
-                            <p class="text-[11px] text-sky-800/80">Es solo informativo: <strong>no</strong> crea ningún movimiento ni altera Liquidez, Deuda, Patrimonio ni Disponible para Asignar. Permite ver tu <em>crédito disponible</em> y el <em>% usado</em>.</p>
+                        <div id="acc-credit-box" class="${a.type === 'credit' ? '' : 'hidden'} bg-sky-50/70 border border-sky-200 rounded-xl p-3.5 space-y-3">
+                            <div class="space-y-1.5">
+                                <label class="block text-xs font-bold text-sky-900"><i class="fa-regular fa-credit-card mr-1 text-sky-600"></i>Límite de crédito (opcional)</label>
+                                <input type="number" step="0.01" min="0" id="acc-credit-limit" value="${Number(a.creditLimit) > 0 ? Number(a.creditLimit) : ''}" placeholder="Ej. 4500" class="w-full border border-sky-300 rounded-lg p-2 text-sm bg-white">
+                                <p class="text-[11px] text-sky-800/80">Es solo informativo: <strong>no</strong> crea ningún movimiento ni altera Liquidez, Deuda, Patrimonio ni Disponible para Asignar. Permite ver tu <em>crédito disponible</em> y el <em>% usado</em>.</p>
+                            </div>
+                            <div class="pt-2.5 border-t border-sky-200/80 space-y-2">
+                                <label class="flex items-center gap-2 text-xs font-bold text-sky-900 cursor-pointer">
+                                    <input type="checkbox" id="acc-autopay-enabled" ${a.autoPay?.enabled ? 'checked' : ''} onchange="document.getElementById('acc-autopay-fields')?.classList.toggle('hidden', !this.checked)" class="rounded text-sky-600">
+                                    <span>Liquidación automática 100% del mes anterior</span>
+                                </label>
+                                <div id="acc-autopay-fields" class="${a.autoPay?.enabled ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                    <div class="sm:col-span-2">
+                                        <label class="block text-[11px] font-medium text-sky-900/80 mb-1">Cuenta corriente de cargo</label>
+                                        <select id="acc-autopay-src" class="w-full border border-sky-300 rounded-lg p-1.5 text-xs bg-white">
+                                            <option value="">— Elige cuenta corriente —</option>
+                                            ${(store.data.accounts || []).filter(x => x.type === 'checking').map(x => `<option value="${x.id}" ${a.autoPay?.sourceAccountId === x.id ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('')}
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-[11px] font-medium text-sky-900/80 mb-1">Día de cargo</label>
+                                        <input type="number" min="1" max="28" id="acc-autopay-day" value="${a.autoPay?.dayOfMonth || 1}" class="w-full border border-sky-300 rounded-lg p-1.5 text-xs bg-white text-right">
+                                    </div>
+                                </div>
+                                <p class="text-[11px] text-sky-800/80">Genera una <strong>⇄ transferencia interna</strong> desde la cuenta corriente elegida el día indicado cubriendo el 100% de la deuda al cierre del mes anterior (sin duplicar gastos en Informes ni duplicar cargos).</p>
+                            </div>
                         </div>
 
                         <p class="text-[11px] text-gray-400">Las cuentas de <strong>Ahorro</strong> se contabilizan como <strong>Inversión</strong> (no Liquidez) en toda la app. Si eliges una divisa distinta a <strong>${escapeHtml(baseCurr)}</strong>, se convertirá usando los tipos de Ajustes › Multidivisa y Criptomonedas.</p>
@@ -7247,9 +7386,18 @@
                 }
 
                 let creditLimit = 0;
+                let autoPay = null;
                 if (type === 'credit') {
                     const clRaw = parseFloat(document.getElementById('acc-credit-limit')?.value);
                     creditLimit = (!isNaN(clRaw) && clRaw > 0) ? roundMoney(clRaw) : 0;
+                    const apEnabled = !!document.getElementById('acc-autopay-enabled')?.checked;
+                    const apSrc = document.getElementById('acc-autopay-src')?.value || '';
+                    const apDayRaw = parseInt(document.getElementById('acc-autopay-day')?.value, 10);
+                    const apDay = (!isNaN(apDayRaw) && apDayRaw >= 1 && apDayRaw <= 28) ? apDayRaw : 1;
+                    if (apEnabled && !apSrc) {
+                        return ui.showToast('Elige una cuenta corriente de cargo para la liquidación automática', 'error');
+                    }
+                    autoPay = apEnabled ? { enabled: true, sourceAccountId: apSrc, dayOfMonth: apDay } : { enabled: false, sourceAccountId: apSrc, dayOfMonth: apDay };
                 }
 
                 if (id) {
@@ -7257,8 +7405,9 @@
                     acc.name = name; acc.type = type; acc.currency = currency;
                     acc.interest = interest;
                     acc.creditLimit = creditLimit;
+                    acc.autoPay = autoPay;
                 } else {
-                    store.data.accounts.push({ id: generateId(), name, type, currency, interest, creditLimit });
+                    store.data.accounts.push({ id: generateId(), name, type, currency, interest, creditLimit, autoPay });
                 }
                 store.save(); ui.closeModal(); app.render(); ui.showToast("Cuenta guardada", "success");
             },
@@ -7919,6 +8068,7 @@
                             amount: bal,
                             hash: engine.computeTxHash(openingDate, bal, payee, a.id),
                             cleared: true,
+                            isOpeningBalance: true,
                             author
                         });
                     });
@@ -8436,7 +8586,7 @@
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
                                         <li>Gestiona cuentas <strong>Corrientes</strong> y <strong>Efectivo</strong> (Liquidez), de <strong>Ahorro</strong>, <strong>Inversión/Bróker</strong> y <strong>Cripto/Wallet</strong> (Inversión), además de <strong>Tarjetas de Crédito</strong>, <strong>Préstamos</strong> e <strong>Hipotecas</strong> (Deuda).</li>
                                         <li><strong>Intereses / Lending / Staking automáticos:</strong> en las cuentas de <strong>Ahorro</strong> y <strong>Cripto</strong> puedes activar un <strong>% anual fijo (TIN/APY)</strong> con abonos recurrentes (<em>diario, mensual, trimestral, anual o cada N días</em>) y próximo abono automático; también puedes forzar el abono con el botón <strong>Procesar intereses</strong> en <em>Cuentas</em>.</li>
-                                        <li><strong>Límite de crédito en tarjetas:</strong> en cuentas de tipo <em>Tarjeta de Crédito</em> puedes indicar un <strong>Límite de crédito</strong> opcional (sin crear movimientos ficticios ni alterar Deuda/Patrimonio) para ver el <em>crédito disponible</em>, el <em>% usado</em> y el total disponible en <em>Cuentas</em> y <em>Resumen</em>.</li>
+                                        <li><strong>Límite y liquidación automática en tarjetas de crédito:</strong> en cuentas de tipo <em>Tarjeta de Crédito</em> puedes indicar un <strong>Límite de crédito</strong> opcional (para ver el <em>crédito disponible</em>, el <em>% usado</em> y el aviso si financias a crédito) y activar la <strong>Liquidación automática 100% del mes anterior</strong>, que genera una <em>⇄ transferencia interna</em> desde tu cuenta corriente el día configurado sin duplicar gastos ni cargos. Los movimientos de <strong>Saldo inicial</strong> quedan excluidos de <em>Ingresos</em> y <em>Gastos</em> en Resumen, Informes y Presupuesto.</li>
                                         <li><strong>Cierre mensual / Nuevo periodo:</strong> desde <em>Presupuesto</em> o <em>Base de Datos</em> puedes lanzar el asistente de <strong>Cierre mensual</strong> en 4 pasos para cuadrar saldos reales, guardar foto patrimonial, liberar sobres sobrantes al <em>Disponible</em> o reiniciar un periodo desde cero (con backup JSON automático).</li>
                                         <li>El pie de página suma la <strong>Liquidez</strong> (Corriente y Efectivo), <strong>Inversión/Ahorro/Cripto</strong>, la <strong>Deuda</strong> (tarjetas, préstamos e hipotecas) y el <strong>Patrimonio Neto</strong>.</li>
                                     </ul>
@@ -8542,7 +8692,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.12)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.13)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8586,7 +8736,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.12</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.13</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8594,7 +8744,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.12)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.13)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -8631,7 +8781,7 @@
             },
             getFilteredTransactions: (from, to) => {
                 return (store.data?.transactions || [])
-                    .filter(t => t.type !== 'transfer' && t.date && (!from || t.date >= from) && (!to || t.date <= to))
+                    .filter(t => t.type !== 'transfer' && !isOpeningBalanceTx(t) && t.date && (!from || t.date >= from) && (!to || t.date <= to))
                     .sort((a, b) => a.date.localeCompare(b.date));
             },
             getSummary: (from, to) => {
