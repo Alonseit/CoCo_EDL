@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet text-sm sm:text-base"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden md:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.13</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.14</span>
                 </h1>
             </div>
             
@@ -333,8 +333,9 @@
                     if (!ap || !ap.enabled || !ap.sourceAccountId) continue;
                     const srcAcc = accMap.get(ap.sourceAccountId);
                     if (!srcAcc || srcAcc.id === acc.id) continue;
-                    const day = Math.min(28, Math.max(1, parseInt(ap.dayOfMonth, 10) || 1));
-                    const chargeDate = `${curMonth}-${String(day).padStart(2, '0')}`;
+                    const chargeDate = ap.dayOfMonth === 'last'
+                        ? getLastDayOfMonth(curMonth)
+                        : `${curMonth}-${String(Math.min(28, Math.max(1, parseInt(ap.dayOfMonth, 10) || 1))).padStart(2, '0')}`;
                     if (today < chargeDate) continue;
                     const key = `${acc.id}|${prevMonth}`;
                     if (existingKeys.has(key)) continue;
@@ -7295,18 +7296,24 @@
                                     <input type="checkbox" id="acc-autopay-enabled" ${a.autoPay?.enabled ? 'checked' : ''} onchange="document.getElementById('acc-autopay-fields')?.classList.toggle('hidden', !this.checked)" class="rounded text-sky-600">
                                     <span>Liquidación automática 100% del mes anterior</span>
                                 </label>
-                                <div id="acc-autopay-fields" class="${a.autoPay?.enabled ? '' : 'hidden'} grid grid-cols-1 sm:grid-cols-3 gap-2">
-                                    <div class="sm:col-span-2">
-                                        <label class="block text-[11px] font-medium text-sky-900/80 mb-1">Cuenta corriente de cargo</label>
-                                        <select id="acc-autopay-src" class="w-full border border-sky-300 rounded-lg p-1.5 text-xs bg-white">
-                                            <option value="">— Elige cuenta corriente —</option>
-                                            ${(store.data.accounts || []).filter(x => x.type === 'checking').map(x => `<option value="${x.id}" ${a.autoPay?.sourceAccountId === x.id ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('')}
-                                        </select>
+                                <div id="acc-autopay-fields" class="${a.autoPay?.enabled ? '' : 'hidden'} space-y-2">
+                                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                                        <div class="sm:col-span-2">
+                                            <label class="block text-[11px] font-medium text-sky-900/80 mb-1">Cuenta corriente de cargo</label>
+                                            <select id="acc-autopay-src" class="w-full border border-sky-300 rounded-lg p-1.5 text-xs bg-white">
+                                                <option value="">— Elige cuenta corriente —</option>
+                                                ${(store.data.accounts || []).filter(x => x.type === 'checking').map(x => `<option value="${x.id}" ${a.autoPay?.sourceAccountId === x.id ? 'selected' : ''}>${escapeHtml(x.name)}</option>`).join('')}
+                                            </select>
+                                        </div>
+                                        <div>
+                                            <label class="block text-[11px] font-medium text-sky-900/80 mb-1">Día de cargo</label>
+                                            <input type="number" min="1" max="28" id="acc-autopay-day" value="${a.autoPay?.dayOfMonth && a.autoPay.dayOfMonth !== 'last' ? a.autoPay.dayOfMonth : 1}" ${a.autoPay?.dayOfMonth === 'last' ? 'disabled' : ''} class="w-full border border-sky-300 rounded-lg p-1.5 text-xs bg-white text-right disabled:bg-slate-100 disabled:text-slate-400">
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label class="block text-[11px] font-medium text-sky-900/80 mb-1">Día de cargo</label>
-                                        <input type="number" min="1" max="28" id="acc-autopay-day" value="${a.autoPay?.dayOfMonth || 1}" class="w-full border border-sky-300 rounded-lg p-1.5 text-xs bg-white text-right">
-                                    </div>
+                                    <label class="flex items-center gap-2 text-[11px] font-medium text-sky-900 cursor-pointer">
+                                        <input type="checkbox" id="acc-autopay-last" ${a.autoPay?.dayOfMonth === 'last' ? 'checked' : ''} onchange="const el=document.getElementById('acc-autopay-day'); if(el) el.disabled=this.checked;" class="rounded text-sky-600">
+                                        <span>Último día del mes (28, 29, 30 o 31 según el mes)</span>
+                                    </label>
                                 </div>
                                 <p class="text-[11px] text-sky-800/80">Genera una <strong>⇄ transferencia interna</strong> desde la cuenta corriente elegida el día indicado cubriendo el 100% de la deuda al cierre del mes anterior (sin duplicar gastos en Informes ni duplicar cargos).</p>
                             </div>
@@ -7392,8 +7399,9 @@
                     creditLimit = (!isNaN(clRaw) && clRaw > 0) ? roundMoney(clRaw) : 0;
                     const apEnabled = !!document.getElementById('acc-autopay-enabled')?.checked;
                     const apSrc = document.getElementById('acc-autopay-src')?.value || '';
+                    const apLast = !!document.getElementById('acc-autopay-last')?.checked;
                     const apDayRaw = parseInt(document.getElementById('acc-autopay-day')?.value, 10);
-                    const apDay = (!isNaN(apDayRaw) && apDayRaw >= 1 && apDayRaw <= 28) ? apDayRaw : 1;
+                    const apDay = apLast ? 'last' : ((!isNaN(apDayRaw) && apDayRaw >= 1 && apDayRaw <= 28) ? apDayRaw : 1);
                     if (apEnabled && !apSrc) {
                         return ui.showToast('Elige una cuenta corriente de cargo para la liquidación automática', 'error');
                     }
@@ -8692,7 +8700,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.13)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.14)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8736,7 +8744,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.13</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.14</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8744,7 +8752,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.13)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.14)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
