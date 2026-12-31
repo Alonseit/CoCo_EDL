@@ -27,18 +27,18 @@
         body.hide-balances canvas { filter: blur(6px); pointer-events: none; transition: filter 0.2s ease; }
         body.hide-balances .privacy-mask { filter: blur(5px); user-select: none; }
 
-        /* Barras superiores fijas al hacer scroll dentro de #main-content */
+        /* Barras superiores fijas al hacer scroll solo en tablet/escritorio (en móvil ocupan demasiado alto) */
         .sticky-bar {
-            position: sticky;
-            top: -1rem;
-            z-index: 20;
-            background-color: #f3f4f6;
-            margin: -1rem -1rem 0.25rem -1rem;
-            padding: 0.75rem 1rem 0.5rem 1rem;
+            position: static;
+            margin: 0 0 0.5rem 0;
+            padding: 0;
         }
-        @media (min-width: 640px) {
+        @media (min-width: 768px) {
             .sticky-bar {
+                position: sticky;
                 top: -1.5rem;
+                z-index: 20;
+                background-color: #f3f4f6;
                 margin: -1.5rem -1.5rem 0.25rem -1.5rem;
                 padding: 1rem 1.5rem 0.5rem 1.5rem;
             }
@@ -66,83 +66,82 @@
 
     <!-- Header / Navbar -->
     <header class="bg-white shadow-sm z-10 relative">
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-            <div class="flex items-center gap-2">
-                <div class="bg-emerald-500 text-white p-2 rounded-lg">
-                    <i class="fa-solid fa-wallet"></i>
+        <div class="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 h-14 sm:h-16 flex items-center justify-between gap-1.5 min-w-0">
+            <div class="flex items-center gap-2 shrink-0">
+                <div class="bg-emerald-500 text-white p-1.5 sm:p-2 rounded-lg">
+                    <i class="fa-solid fa-wallet text-sm sm:text-base"></i>
                 </div>
-                <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.11</span>
+                <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden md:block">
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.12</span>
                 </h1>
             </div>
             
-            <div id="nav-month-selector" class="hidden items-center gap-1 sm:gap-2">
-                <button id="nav-period-prev" onclick="app.prevPeriod()" class="p-2 hover:bg-gray-100 rounded-full text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed" title="Anterior"><i class="fa-solid fa-chevron-left"></i></button>
-                <button type="button" id="current-month-display" onclick="app.onHeaderPeriodClick()" class="font-semibold text-xs sm:text-sm md:text-base min-w-[7.5rem] px-2.5 py-1 rounded-lg hover:bg-gray-100 transition-colors text-center whitespace-nowrap">...</button>
-                <button id="nav-period-next" onclick="app.nextPeriod()" class="p-2 hover:bg-gray-100 rounded-full text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed" title="Siguiente"><i class="fa-solid fa-chevron-right"></i></button>
+            <div id="nav-month-selector" class="hidden items-center gap-0.5 sm:gap-2 min-w-0 shrink">
+                <button id="nav-period-prev" onclick="app.prevPeriod()" class="p-1 sm:p-2 hover:bg-gray-100 rounded-full text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0" title="Anterior"><i class="fa-solid fa-chevron-left text-xs sm:text-sm"></i></button>
+                <button type="button" id="current-month-display" onclick="app.onHeaderPeriodClick()" class="font-semibold text-xs sm:text-sm md:text-base sm:min-w-[7.5rem] px-1.5 sm:px-2.5 py-1 rounded-lg hover:bg-gray-100 transition-colors text-center whitespace-nowrap truncate">...</button>
+                <button id="nav-period-next" onclick="app.nextPeriod()" class="p-1 sm:p-2 hover:bg-gray-100 rounded-full text-gray-600 transition-colors disabled:opacity-30 disabled:cursor-not-allowed shrink-0" title="Siguiente"><i class="fa-solid fa-chevron-right text-xs sm:text-sm"></i></button>
             </div>
 
-            <div class="flex items-center gap-1 sm:gap-2">
+            <div class="flex items-center gap-0.5 sm:gap-2 shrink-0">
                 <!-- Botón de Exportación rápida de la vista actual (Excel / CSV / PDF) -->
-                <button onclick="quickExportApp.openModal()" id="btn-quick-export" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Exportar pantalla actual (Excel, CSV o PDF)">
-                    <i class="fa-solid fa-file-export text-lg"></i>
+                <button onclick="quickExportApp.openModal()" id="btn-quick-export" class="p-1.5 sm:p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9" title="Exportar pantalla actual (Excel, CSV o PDF)">
+                    <i class="fa-solid fa-file-export text-sm sm:text-lg"></i>
                 </button>
                 <!-- Botón de Ocultar / Mostrar Saldos -->
-                <button onclick="privacyMode.toggle()" id="btn-toggle-privacy" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ocultar saldos">
-                    <i class="fa-solid fa-eye text-lg"></i>
+                <button onclick="privacyMode.toggle()" id="btn-toggle-privacy" class="p-1.5 sm:p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9" title="Ocultar saldos">
+                    <i class="fa-solid fa-eye text-sm sm:text-lg"></i>
                 </button>
                 <!-- Botón de Ayuda (siempre accesible en Usuario y Admin) -->
-                <button onclick="helpApp.openModal()" class="p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Ayuda (Usuario y Admin)">
-                    <i class="fa-solid fa-circle-question text-lg"></i>
+                <button onclick="helpApp.openModal()" class="p-1.5 sm:p-2 text-gray-500 hover:text-emerald-600 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9" title="Ayuda (Usuario y Admin)">
+                    <i class="fa-solid fa-circle-question text-sm sm:text-lg"></i>
                 </button>
                 <!-- Botón de Sincronización con GitHub Privado -->
-                <button onclick="store.onSyncButtonClick()" id="btn-force-sync" class="p-2 text-gray-400 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-9 h-9" title="Configurar sincronización con GitHub privado">
-                    <i class="fa-solid fa-cloud text-lg"></i>
+                <button onclick="store.onSyncButtonClick()" id="btn-force-sync" class="p-1.5 sm:p-2 text-gray-400 hover:bg-emerald-50 rounded-full transition-colors flex items-center justify-center w-8 h-8 sm:w-9 sm:h-9" title="Configurar sincronización con GitHub privado">
+                    <i class="fa-solid fa-cloud text-sm sm:text-lg"></i>
                 </button>
                 
-                <div class="flex items-center gap-2">
-                    <span class="text-sm text-gray-500 hidden sm:inline">Usuario</span>
-                    <div class="relative inline-block w-12 mr-1 align-middle select-none">
+                <div class="flex items-center gap-1 sm:gap-2 pl-0.5">
+                    <span class="text-sm text-gray-500 hidden lg:inline">Usuario</span>
+                    <div class="relative inline-block w-11 sm:w-12 align-middle select-none shrink-0" title="Cambiar entre Usuario y Admin">
                         <input type="checkbox" name="toggle" id="mode-toggle" class="toggle-checkbox absolute block w-6 h-6 rounded-full bg-white border-4 appearance-none cursor-pointer" onclick="app.toggleMode()"/>
                         <label for="mode-toggle" class="toggle-label block overflow-hidden h-6 rounded-full cursor-pointer"></label>
                     </div>
-                    <span class="text-sm font-medium text-gray-700 hidden sm:inline">Admin</span>
+                    <span class="text-sm font-medium text-gray-700 hidden lg:inline">Admin</span>
                 </div>
             </div>
         </div>
         
         <!-- Usuario Subnav -->
         <div id="user-subnav" class="hidden bg-gray-50 border-b border-gray-200">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center overflow-x-auto hide-scrollbar">
-                <button onclick="app.setUserTab('overview')" id="user-tab-overview" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm"><i class="fa-solid fa-house mr-1"></i>Resumen y Saldos</button>
-                <button onclick="app.setUserTab('transactions')" id="user-tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-right-left mr-1"></i>Transacciones</button>
-                <button onclick="app.setUserTab('reports')" id="user-tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
-                <button onclick="app.setUserTab('planning')" id="user-tab-planning" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
-                <button onclick="app.setUserTab('wealth')" id="user-tab-wealth" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-landmark mr-1"></i>Patrimonio</button>
+            <div class="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 flex items-center overflow-x-auto hide-scrollbar">
+                <button onclick="app.setUserTab('overview')" id="user-tab-overview" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-emerald-500 text-emerald-600 font-medium text-xs sm:text-sm"><i class="fa-solid fa-house mr-1"></i>Resumen y Saldos</button>
+                <button onclick="app.setUserTab('transactions')" id="user-tab-transactions" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-right-left mr-1"></i>Transacciones</button>
+                <button onclick="app.setUserTab('reports')" id="user-tab-reports" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
+                <button onclick="app.setUserTab('planning')" id="user-tab-planning" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
+                <button onclick="app.setUserTab('wealth')" id="user-tab-wealth" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-landmark mr-1"></i>Patrimonio</button>
             </div>
         </div>
 
         <!-- Admin Subnav -->
         <div id="admin-subnav" class="hidden bg-gray-50 border-b border-gray-200">
-            <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between overflow-x-auto hide-scrollbar">
-                <div class="flex">
-                    <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-3 px-4 border-b-2 border-emerald-500 text-emerald-600 font-medium text-sm">Presupuesto</button>
-                    <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Transacciones</button>
-                    <button onclick="app.setTab('reports')" id="tab-reports" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
-                    <button onclick="app.setTab('planning')" id="tab-planning" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
-                    <button onclick="app.setTab('advisor')" id="tab-advisor" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-lightbulb mr-1"></i>Asesor</button>
-                    <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Cuentas</button>
-                    <button onclick="app.setTab('wealth')" id="tab-wealth" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-solid fa-landmark mr-1"></i>Patrimonio</button>
-                    <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Ajustes y Reglas</button>
-                    <button onclick="app.setTab('data')" id="tab-data" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm">Base de Datos</button>
-                    <button onclick="app.setTab('help')" id="tab-help" class="whitespace-nowrap py-3 px-4 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-sm"><i class="fa-regular fa-circle-question mr-1"></i>Ayuda</button>
+            <div class="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 flex items-center justify-between gap-2 min-w-0">
+                <div class="flex flex-1 min-w-0 overflow-x-auto hide-scrollbar">
+                    <button onclick="app.setTab('budget')" id="tab-budget" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-emerald-500 text-emerald-600 font-medium text-xs lg:text-sm">Presupuesto</button>
+                    <button onclick="app.setTab('transactions')" id="tab-transactions" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm">Transacciones</button>
+                    <button onclick="app.setTab('reports')" id="tab-reports" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
+                    <button onclick="app.setTab('planning')" id="tab-planning" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
+                    <button onclick="app.setTab('advisor')" id="tab-advisor" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm"><i class="fa-solid fa-lightbulb mr-1"></i>Asesor</button>
+                    <button onclick="app.setTab('accounts')" id="tab-accounts" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm">Cuentas</button>
+                    <button onclick="app.setTab('wealth')" id="tab-wealth" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm"><i class="fa-solid fa-landmark mr-1"></i>Patrimonio</button>
+                    <button onclick="app.setTab('settings')" id="tab-settings" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm">Ajustes</button>
+                    <button onclick="app.setTab('data')" id="tab-data" class="whitespace-nowrap py-2.5 px-2.5 lg:px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs lg:text-sm">Datos</button>
                 </div>
-                <div class="flex items-center gap-2 ml-3 my-1.5 shrink-0">
-                    <button onclick="store.undo()" id="btn-undo" disabled class="whitespace-nowrap bg-white border border-gray-300 text-gray-400 px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Nada que deshacer">
-                        <i class="fa-solid fa-rotate-left"></i> Deshacer
+                <div class="flex items-center gap-1.5 py-1.5 pl-2 border-l border-gray-200 bg-gray-50 shrink-0">
+                    <button onclick="store.undo()" id="btn-undo" disabled class="whitespace-nowrap bg-white border border-gray-300 text-gray-400 px-2 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed" title="Nada que deshacer">
+                        <i class="fa-solid fa-rotate-left"></i><span class="hidden sm:inline"> Deshacer</span>
                     </button>
-                    <button onclick="reviewApp.openWizard()" class="whitespace-nowrap bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors">
-                        <i class="fa-solid fa-clipboard-check"></i> Iniciar Revisión
+                    <button onclick="reviewApp.openWizard()" class="whitespace-nowrap bg-indigo-600 hover:bg-indigo-700 text-white px-2.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1 transition-colors" title="Iniciar Revisión">
+                        <i class="fa-solid fa-clipboard-check"></i><span class="hidden md:inline"> Revisión</span>
                     </button>
                 </div>
             </div>
@@ -2421,6 +2420,31 @@
                 });
                 store.save(); app.render(); ui.showToast("Asignación completada", "success");
             },
+            autoAssignFromPlanning: (month) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se puede asignar un mes anterior al actual', 'error');
+                if (typeof planning === 'undefined' || typeof planning.buildForecast !== 'function') {
+                    return ui.showToast('Planificación no disponible', 'error');
+                }
+                const fc = planning.buildForecast(1, 6, month);
+                const md = fc.monthData?.[month];
+                if (!md) return ui.showToast('No hay datos de planificación para este mes', 'info');
+                store.pushUndo(`Asignar según Planificación (${month})`);
+                if (!store.data.allocations[month]) store.data.allocations[month] = {};
+                let updated = 0;
+                (store.data.categories || []).forEach(c => {
+                    if (engine.isIncomeCategory(c)) return;
+                    const cell = md.expCells?.[c.id];
+                    if (!cell) return;
+                    const val = roundMoney(Number(cell.final) || 0);
+                    if (val <= 0 && !cell.isOverridden) return;
+                    store.data.allocations[month][c.id] = val;
+                    updated++;
+                });
+                store.save();
+                app.render();
+                if (updated === 0) return ui.showToast('Sin previsiones de gasto en Planificación para este mes', 'info');
+                ui.showToast(`${updated} categoría(s) asignadas según Planificación (${month})`, 'success');
+            },
             getDaysSinceReconciliation: () => {
                 const last = parseLocalDate(store.data.settings.lastReconciled);
                 if (!last) return "?";
@@ -2844,7 +2868,7 @@
                 if (isAdmin) {
                     document.getElementById('admin-subnav').classList.remove('hidden');
                     document.getElementById('user-subnav')?.classList.add('hidden');
-                    ['budget', 'transactions', 'reports', 'planning', 'advisor', 'accounts', 'wealth', 'settings', 'data', 'help'].forEach(t => {
+                    ['budget', 'transactions', 'reports', 'planning', 'advisor', 'accounts', 'wealth', 'settings', 'data'].forEach(t => {
                         const el = document.getElementById(`tab-${t}`);
                         if (!el) return;
                         if(store.data.settings.activeTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
@@ -2859,7 +2883,7 @@
                     else if(store.data.settings.activeTab === 'wealth') wealthApp.render();
                     else if(store.data.settings.activeTab === 'settings') settingsApp.renderAdminSettings();
                     else if(store.data.settings.activeTab === 'data') app.renderAdminData();
-                    else if(store.data.settings.activeTab === 'help') helpApp.renderTab();
+                    else { store.data.settings.activeTab = 'budget'; app.renderAdminBudget(); }
                 } else {
                     document.getElementById('admin-subnav').classList.add('hidden');
                     document.getElementById('user-subnav')?.classList.remove('hidden');
@@ -3201,6 +3225,9 @@
                 );
                 const realNowMonth = getMonthString(new Date());
                 const isPastMonth = isPastMonthStr(month);
+                const planFcMonth = (typeof planning !== 'undefined' && typeof planning.buildForecast === 'function')
+                    ? planning.buildForecast(1, 6, month).monthData?.[month] || null
+                    : null;
                 const budMonthBtns = budMonthShort.map((lbl, idx) => {
                     const mNum = idx + 1;
                     const ym = `${budY}-${String(mNum).padStart(2, '0')}`;
@@ -3211,7 +3238,7 @@
                         ? (isPastBtn ? 'bg-slate-800 text-white shadow-sm ring-1 ring-slate-600' : 'bg-emerald-600 text-white shadow-sm')
                         : (isPastBtn ? 'bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700' : 'bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700');
                     const dotCls = isAct ? (isPastBtn ? 'bg-amber-300' : 'bg-emerald-200') : (isPastBtn ? 'bg-slate-400' : 'bg-emerald-400');
-                    return `<button type="button" onclick="store.data.settings.currentMonth='${ym}'; app.render();" class="relative flex-1 min-w-[38px] px-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${btnCls}" title="${isPastBtn ? 'Mes histórico (solo lectura)' : ''}">${lbl}${isPastBtn ? ' <i class="fa-solid fa-lock text-[8px] opacity-70"></i>' : ''}${hasTx ? `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full ${dotCls}"></span>` : `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full bg-transparent"></span>`}</button>`;
+                    return `<button type="button" onclick="store.data.settings.currentMonth='${ym}'; app.render();" class="relative flex-1 min-w-[42px] px-1 py-1.5 rounded-lg text-[11px] font-semibold transition inline-flex flex-col items-center justify-center whitespace-nowrap ${btnCls}" title="${isPastBtn ? 'Mes histórico (solo lectura)' : ''}"><span class="inline-flex items-center gap-0.5">${lbl}${isPastBtn ? '<i class="fa-solid fa-lock text-[7px] opacity-70"></i>' : ''}</span><span class="block mt-0.5 w-1 h-1 rounded-full ${hasTx ? dotCls : 'bg-transparent'}"></span></button>`;
                 }).join('');
 
                 const pastMonthBannerHtml = isPastMonth ? `
@@ -3239,25 +3266,26 @@
                         : `<div class="mt-2 inline-flex flex-wrap items-center gap-1.5 text-xs bg-black/25 border border-white/20 rounded-lg px-2.5 py-1 text-red-50"><i class="fa-solid fa-triangle-exclamation"></i>${tbaCov.hasCreditLimit ? `<strong>Excede corrientes + límite de tarjetas:</strong> faltan ${formatCurrency(Math.abs(tbaCreditRem))} (crédito disp.: ${formatCurrency(tbaCov.creditAvailable)})` : `<strong>Déficit sobre cuentas corrientes:</strong> faltan ${formatCurrency(tbaShortfall)} (sin límite de crédito configurado en tarjetas)`}</div>`)
                     : '';
 
-                let html = `<div class="max-w-5xl mx-auto space-y-4 pb-20 ${isPastMonth ? 'bg-slate-900/95 rounded-2xl p-4 sm:p-5 border border-slate-700 shadow-inner' : ''}">
-                    <div class="sticky-bar space-y-2.5">
-                        <div class="${heroBgCls} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
-                            <div class="flex-1 w-full">
-                                <h2 class="${isPastMonth ? 'text-slate-300' : 'text-white/85'} text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar${isPastMonth ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 normal-case"><i class="fa-solid fa-lock mr-1"></i>Histórico</span>' : (tbaOnCredit ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-black/20 text-amber-100 border border-white/20 normal-case"><i class="fa-solid fa-credit-card mr-1"></i>A crédito</span>' : '')}</h2>
-                                <div class="flex flex-col md:flex-row items-start md:items-end gap-3 md:gap-4 w-full">
-                                    <div class="text-3xl md:text-5xl font-bold tracking-tight">${formatCurrency(tba)}</div>
-                                    <div class="text-sm bg-black/15 px-3 py-1.5 rounded-lg flex items-center gap-2 w-full md:w-auto mt-1 md:mt-0 mb-0.5">
+                let html = `<div class="max-w-5xl mx-auto space-y-3 sm:space-y-4 pb-20 ${isPastMonth ? 'bg-slate-900/95 rounded-2xl p-3 sm:p-5 border border-slate-700 shadow-inner' : ''}">
+                    <div class="sticky-bar space-y-2">
+                        <div class="${heroBgCls} text-white rounded-xl shadow-lg p-3.5 sm:p-5 flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
+                            <div class="flex-1 w-full min-w-0">
+                                <h2 class="${isPastMonth ? 'text-slate-300' : 'text-white/85'} text-xs sm:text-sm font-semibold uppercase tracking-widest mb-1">Disponible para Asignar${isPastMonth ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 normal-case"><i class="fa-solid fa-lock mr-1"></i>Histórico</span>' : (tbaOnCredit ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-black/20 text-amber-100 border border-white/20 normal-case"><i class="fa-solid fa-credit-card mr-1"></i>A crédito</span>' : '')}</h2>
+                                <div class="flex flex-col sm:flex-row items-start sm:items-end gap-2 sm:gap-4 w-full">
+                                    <div class="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight leading-none">${formatCurrency(tba)}</div>
+                                    <div class="text-xs sm:text-sm bg-black/15 px-2.5 py-1.5 rounded-lg flex flex-wrap items-center gap-x-2 gap-y-1 w-full sm:w-auto">
                                         <span title="Solo cuentas corrientes (excluye ahorro, inversión, cripto, cash, préstamos e hipotecas)">Corrientes: <span class="font-bold">${formatCurrency(realCash)}</span></span>
-                                        <span class="${isPastMonth ? 'text-slate-300 border-slate-500/40' : 'text-white/80 border-white/30'} border-l pl-2">Previsto (Ej. Nómina):</span>
+                                        <span class="${isPastMonth ? 'text-slate-300 border-slate-500/40' : 'text-white/80 border-white/30'} sm:border-l sm:pl-2">Previsto:</span>
                                         <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" ${isPastMonth ? 'disabled title="No editable en meses anteriores al actual"' : `onchange="app.updateExpectedIncome('${month}', this.value)"`} class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-white/50 font-bold ${isPastMonth ? 'opacity-50 cursor-not-allowed' : ''}">
                                     </div>
                                 </div>
                                 ${creditNoticeHtml}
                             </div>
-                            <div class="flex flex-wrap sm:flex-col lg:flex-row items-stretch sm:items-end lg:items-center gap-2 shrink-0 w-full sm:w-auto">
-                                ${hist.monthsUsed >= 1 && !isPastMonth ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-4 py-2 rounded-lg text-white text-xs font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
-                                <button ${isPastMonth ? 'disabled title="No se puede auto-asignar un mes anterior al actual"' : `onclick="engine.autoAssignMonth('${month}')"`} class="bg-white/20 ${isPastMonth ? 'opacity-40 cursor-not-allowed' : 'hover:bg-white/30'} backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap"><i class="fa-solid ${isPastMonth ? 'fa-lock' : 'fa-wand-magic-sparkles'}"></i> Auto-asignar</button>
-                                <button type="button" onclick="monthCloseApp.openWizard()" class="bg-indigo-600 hover:bg-indigo-700 border border-white/20 px-4 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-2 transition-colors justify-center whitespace-nowrap shadow-sm" title="Asistente paso a paso para cerrar el mes, cuadrar saldos reales y empezar el nuevo periodo"><i class="fa-solid fa-calendar-check"></i> Cierre mensual</button>
+                            <div class="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0 w-full lg:w-auto">
+                                ${hist.monthsUsed >= 1 && !isPastMonth ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-white text-[11px] sm:text-xs font-medium flex items-center gap-1.5 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
+                                <button ${isPastMonth ? 'disabled title="No se puede auto-asignar un mes anterior al actual"' : `onclick="engine.autoAssignMonth('${month}')"`} class="bg-white/20 ${isPastMonth ? 'opacity-40 cursor-not-allowed' : 'hover:bg-white/30'} backdrop-blur-sm px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-white text-xs sm:text-sm font-medium flex items-center gap-1.5 transition-colors justify-center whitespace-nowrap"><i class="fa-solid ${isPastMonth ? 'fa-lock' : 'fa-wand-magic-sparkles'}"></i> Auto-asignar</button>
+                                <button ${isPastMonth ? 'disabled title="No se puede asignar un mes anterior al actual"' : `onclick="engine.autoAssignFromPlanning('${month}')"`} class="bg-teal-600 ${isPastMonth ? 'opacity-40 cursor-not-allowed' : 'hover:bg-teal-700'} border border-white/20 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-white text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 transition-colors justify-center whitespace-nowrap shadow-sm" title="Asignar en este mes los importes exactos de la pestaña Planificación"><i class="fa-solid fa-calendar-days"></i> Asignar s/Plan</button>
+                                <button type="button" onclick="monthCloseApp.openWizard()" class="bg-indigo-600 hover:bg-indigo-700 border border-white/20 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-lg text-white text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 transition-colors justify-center whitespace-nowrap shadow-sm" title="Asistente paso a paso para cerrar el mes, cuadrar saldos reales y empezar el nuevo periodo"><i class="fa-solid fa-calendar-check"></i> Cierre mensual</button>
                             </div>
                         </div>
 
@@ -3370,18 +3398,25 @@
                                 : (baseRef > 0
                                     ? `<button type="button" onclick="app.applyBaselineToTarget('${c.id}')" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${Math.abs((Number(c.target) || 0) - baseRef) < 0.01 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200'} transition-colors" title="Referencia congelada antes del reinicio. Pulsa para aplicarla como meta mensual."><i class="fa-solid fa-clock-rotate-left text-[9px]"></i>${escapeHtml(baseLbl)}: ${formatCurrency(baseRef)}</button>`
                                     : '');
+                            const pCell = planFcMonth?.expCells?.[c.id];
+                            const pVal = pCell ? roundMoney(Number(pCell.final) || 0) : 0;
+                            const pActive = pCell && (pVal > 0 || pCell.isOverridden);
+                            const pBtn = (!isPastMonth && pActive)
+                                ? `<button type="button" onclick="app.applyPlannedToAllocation('${month}', '${c.id}', ${pVal})" class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium ${Math.abs(assigned - pVal) < 0.01 ? 'bg-teal-50 text-teal-700 border border-teal-200' : 'bg-teal-50 hover:bg-teal-100 text-teal-800 border border-teal-300'} transition-colors" title="Asignar en ${month} el importe previsto en Planificación${pCell.isOverridden ? ' (ajuste manual)' : (pCell.plannedTotal > 0 ? ' (incluye pago previsto)' : '')}"><i class="fa-solid ${pCell.isOverridden ? 'fa-thumbtack' : 'fa-calendar-days'} text-[9px]"></i>Plan: ${formatCurrency(pVal)}</button>`
+                                : '';
                             metaHtml = `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-500">
                                 <span class="text-gray-400">Meta:</span>
                                 <input type="number" step="0.01" min="0" value="${(Number(c.target) || 0).toFixed(2)}" ${isPastMonth ? 'disabled title="No editable en meses históricos"' : `onchange="app.updateCategoryTarget('${c.id}', this.value)" title="Objetivo mensual (editable)"`} class="w-20 border border-gray-200 rounded px-1.5 py-0.5 text-right text-[11px] outline-none ${isPastMonth ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'hover:border-gray-300 focus:border-emerald-500 text-gray-700 bg-white'}">
                                 <span class="text-[10px] text-gray-400">€/mes</span>
                                 ${isPastMonth ? '' : avgBtn}
+                                ${pBtn}
                             </div>`;
                         }
 
                         const dispSpanCls = disp < 0
                             ? (isPastMonth ? 'bg-red-100 text-red-700 font-bold' : 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200')
                             : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100');
-                        html += `<tr class="${isPastMonth ? 'bg-slate-50/70' : 'hover:bg-gray-50'}"><td class="p-4"><div class="font-medium ${isPastMonth ? 'text-slate-700' : 'text-gray-900'}">${escapeHtml(c.name)}</div>${metaHtml}</td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" ${isPastMonth ? 'disabled title="No se pueden modificar asignaciones de meses anteriores al actual"' : `onchange="app.updateAllocation('${month}', '${c.id}', this.value)"`} class="w-full border rounded-lg py-1.5 px-2 text-right outline-none text-sm ${isPastMonth ? 'bg-slate-200/70 border-slate-300 text-slate-500 cursor-not-allowed' : 'border-gray-300 focus:ring-emerald-500'}"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span ${(!isPastMonth && disp < 0) ? `onclick="app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})"` : ''} class="px-3 py-1 rounded-full text-sm ${dispSpanCls}">${formatCurrency(disp)}</span></td></tr>`;
+                        html += `<tr class="${isPastMonth ? 'bg-slate-50/70' : 'hover:bg-gray-50'}"><td class="p-3 sm:p-4"><div class="font-medium ${isPastMonth ? 'text-slate-700' : 'text-gray-900'}">${escapeHtml(c.name)}</div>${metaHtml}</td><td class="p-3 sm:p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" ${isPastMonth ? 'disabled title="No se pueden modificar asignaciones de meses anteriores al actual"' : `onchange="app.updateAllocation('${month}', '${c.id}', this.value)"`} class="w-full border rounded-lg py-1.5 px-2 text-right outline-none text-sm ${isPastMonth ? 'bg-slate-200/70 border-slate-300 text-slate-500 cursor-not-allowed' : 'border-gray-300 focus:ring-emerald-500'}"></td><td class="p-3 sm:p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-3 sm:p-4 text-right"><span ${(!isPastMonth && disp < 0) ? `onclick="app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})"` : ''} class="px-2.5 sm:px-3 py-1 rounded-full text-xs sm:text-sm whitespace-nowrap ${dispSpanCls}">${formatCurrency(disp)}</span></td></tr>`;
                     });
                 });
                 const budFooterHtml = budTotalCats > 0 ? `<tfoot class="bg-gray-50 border-t-2 border-gray-200 text-xs font-bold text-gray-800"><tr>
@@ -3391,6 +3426,18 @@
                     <td class="p-3.5 pr-4 text-right ${budTotalDisp < 0 ? 'text-red-600' : 'text-emerald-700'}">${formatCurrency(budTotalDisp)}</td>
                 </tr></tfoot>` : '';
                 document.getElementById('main-content').innerHTML = html + `</tbody>${budFooterHtml}</table></div></div>`;
+            },
+            applyPlannedToAllocation: (month, catId, amount) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se pueden modificar asignaciones de meses anteriores al actual', 'error');
+                const c = (store.data.categories || []).find(x => x.id === catId);
+                if (!c) return;
+                const val = roundMoney(Number(amount) || 0);
+                store.pushUndo(`Asignar plan (${c.name})`);
+                if (!store.data.allocations[month]) store.data.allocations[month] = {};
+                store.data.allocations[month][catId] = val;
+                store.save();
+                app.render();
+                ui.showToast(`Asignado ${formatCurrency(val)} a «${c.name}» según Planificación`, 'success');
             },
             updateAllocation: (month, catId, valStr) => {
                 if (isPastMonthStr(month)) return ui.showToast('No se pueden modificar asignaciones de meses anteriores al actual', 'error');
@@ -8368,7 +8415,8 @@
                                         <li><strong>Cubrir Descubierto:</strong> si una categoría queda en rojo (negativo), pulsa sobre su saldo rojo para traspasar dinero desde otra categoría con saldo positivo.</li>
                                         <li><strong>Cobertura de liquidez (solo cuentas corrientes) y tarjetas:</strong> la barra bajo el selector de mes compara el saldo en cuentas <em>Corrientes</em> (sin contar efectivo/cash, ahorro ni inversión) frente a tus metas o asignaciones del mes y el <em>crédito disponible</em> de tus tarjetas, avisando si cubres con líquido o necesitas tirar de tarjeta.</li>
                                         <li><strong>Meses anteriores bloqueados (solo lectura):</strong> al iniciar la app siempre se abre el <strong>mes actual en Presupuesto</strong>. Los meses previos al actual se muestran con fondo oscuro y aviso de <em>Datos históricos</em>: no permiten editar asignaciones, previsiones ni metas, ni ejecutar <em>Auto-asignar</em> o <em>Cubrir descubierto</em> (pulsa <strong>Ir al mes actual</strong> para volver).</li>
-                                        <li><strong>Referencia congelada al empezar desde cero:</strong> en el <em>Cierre mensual</em> modo <em>Empezar periodo realmente desde cero</em>, puedes guardar la media de gasto de los últimos 6 meses en cada categoría (<code>Ref. YYYY (Xm)</code>) para seguir viendo el orden de magnitud aunque se vacíen los movimientos.</li>
+                                        <li><strong>Referencia congelada al empezar desde cero:</strong> en el <em>Cierre mensual</em> modo <em>Empezar periodo realmente desde cero</em>, puedes guardar la media de gasto de los últimos 6 meses en cada categoría (<code>Ref. YYYY (Xm)</code>) para seguir viendo el orden de magnitud aunque se vacíen los movimientos. Esas referencias también alimentan automáticamente <strong>Planificación</strong> (o puedes recuperarlas desde un backup <code>.json</code> previo con <strong>Importar medias</strong> en <em>Planificación</em> sin tocar tus movimientos ni asignaciones actuales).</li>
+                                        <li><strong>Asignar según Planificación:</strong> pulsa el botón <strong>Asignar s/Plan</strong> (o el chip <strong>Plan: X €</strong> en cada fila) para asignar el importe previsto exacto de ese mes en <em>Planificación</em> (pagos trimestrales, ajustes manuales, etc.), dejando <strong>Auto-asignar</strong> intacto para tus <em>Metas</em>.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -8494,7 +8542,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.11)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.12)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8538,7 +8586,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.11</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.12</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8546,7 +8594,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.11)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.12)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -10569,36 +10617,46 @@
                 const incByCat = {};
                 let uncatExp = 0;
                 let uncatInc = 0;
-                if (months.length === 0) {
-                    incByCat[planning.INCOME_UNASSIGNED_ID] = 0;
-                    return { monthsUsed: 0, months: [], expByCat, incByCat, uncatExp: 0, uncatInc: 0 };
+                if (months.length > 0) {
+                    const mSet = new Set(months);
+                    for (const t of (store.data?.transactions || [])) {
+                        if (t.type === 'transfer') continue;
+                        const m = t.date?.substring(0, 7);
+                        if (!mSet.has(m)) continue;
+                        const amt = Number(t.amount) || 0;
+                        if (amt > 0) {
+                            if (t.categoryId) incByCat[t.categoryId] = (incByCat[t.categoryId] || 0) + amt;
+                            else uncatInc += amt;
+                        } else if (amt < 0) {
+                            const mag = Math.abs(amt);
+                            if (t.categoryId) expByCat[t.categoryId] = (expByCat[t.categoryId] || 0) + mag;
+                            else uncatExp += mag;
+                        }
+                    }
+                    const n = months.length;
+                    Object.keys(expByCat).forEach(k => { expByCat[k] = roundMoney(expByCat[k] / n); });
+                    Object.keys(incByCat).forEach(k => { incByCat[k] = roundMoney(incByCat[k] / n); });
                 }
-                const mSet = new Set(months);
-                for (const t of (store.data?.transactions || [])) {
-                    if (t.type === 'transfer') continue;
-                    const m = t.date?.substring(0, 7);
-                    if (!mSet.has(m)) continue;
-                    const amt = Number(t.amount) || 0;
-                    if (amt > 0) {
-                        if (t.categoryId) incByCat[t.categoryId] = (incByCat[t.categoryId] || 0) + amt;
-                        else uncatInc += amt;
-                    } else if (amt < 0) {
-                        const mag = Math.abs(amt);
-                        if (t.categoryId) expByCat[t.categoryId] = (expByCat[t.categoryId] || 0) + mag;
-                        else uncatExp += mag;
+                // Recuperar referencia congelada (c.baselineAvg) para categorías de gasto sin histórico vivo tras reiniciar
+                let baselineUsed = 0;
+                for (const c of (store.data?.categories || [])) {
+                    if (engine.isIncomeCategory(c)) continue;
+                    const baseAvg = roundMoney(Number(c.baselineAvg) || 0);
+                    if (!(expByCat[c.id] > 0) && baseAvg > 0) {
+                        expByCat[c.id] = baseAvg;
+                        baselineUsed++;
                     }
                 }
                 const n = months.length;
-                Object.keys(expByCat).forEach(k => { expByCat[k] = roundMoney(expByCat[k] / n); });
-                Object.keys(incByCat).forEach(k => { incByCat[k] = roundMoney(incByCat[k] / n); });
-                const avgUncatInc = roundMoney(uncatInc / n);
+                const avgUncatInc = n > 0 ? roundMoney(uncatInc / n) : 0;
                 incByCat[planning.INCOME_UNASSIGNED_ID] = avgUncatInc;
                 return {
                     monthsUsed: n,
+                    baselineUsed,
                     months,
                     expByCat,
                     incByCat,
-                    uncatExp: roundMoney(uncatExp / n),
+                    uncatExp: n > 0 ? roundMoney(uncatExp / n) : 0,
                     uncatInc: avgUncatInc
                 };
             },
@@ -10868,6 +10926,63 @@
             setHistoryMonths: (val) => {
                 planningApp._historyMonths = parseInt(val, 10) || 6;
                 planningApp.render();
+            },
+            importBaselinesFromBackup: (file) => {
+                if (!file) return;
+                if (!store.data?.settings?.isAdmin) return;
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const backup = JSON.parse(e.target.result);
+                        const bTxs = Array.isArray(backup?.transactions) ? backup.transactions : [];
+                        const bCats = Array.isArray(backup?.categories) ? backup.categories : [];
+                        if (bTxs.length === 0) return ui.showToast('El backup JSON no contiene transacciones para calcular medias', 'error');
+                        const monthsSet = new Set();
+                        for (const t of bTxs) {
+                            if (t.type === 'transfer' || !(Number(t.amount) < 0) || !t.date) continue;
+                            monthsSet.add(String(t.date).substring(0, 7));
+                        }
+                        const sortedMonths = Array.from(monthsSet).sort();
+                        const monthsBack = planningApp._historyMonths || 6;
+                        const usedMonths = sortedMonths.slice(-Math.max(1, monthsBack));
+                        if (usedMonths.length === 0) return ui.showToast('No hay gastos en el backup JSON', 'info');
+                        const mSet = new Set(usedMonths);
+                        const bCatNameById = new Map(bCats.map(c => [c.id, engine.normalizePayee(c.name)]));
+                        const sumByBackupId = {};
+                        const sumByNormName = {};
+                        for (const t of bTxs) {
+                            if (t.type === 'transfer' || !t.categoryId || !t.date) continue;
+                            const amt = Number(t.amount) || 0;
+                            if (amt >= 0) continue;
+                            if (!mSet.has(String(t.date).substring(0, 7))) continue;
+                            const mag = Math.abs(amt);
+                            sumByBackupId[t.categoryId] = (sumByBackupId[t.categoryId] || 0) + mag;
+                            const nm = bCatNameById.get(t.categoryId);
+                            if (nm) sumByNormName[nm] = (sumByNormName[nm] || 0) + mag;
+                        }
+                        const n = usedMonths.length;
+                        const refYear = usedMonths[usedMonths.length - 1].slice(0, 4);
+                        store.pushUndo(`Importar medias desde backup (${refYear})`);
+                        let count = 0;
+                        for (const c of (store.data.categories || [])) {
+                            if (engine.isIncomeCategory(c)) continue;
+                            const rawSum = sumByBackupId[c.id] ?? sumByNormName[engine.normalizePayee(c.name)] ?? 0;
+                            const avg = roundMoney(rawSum / n);
+                            if (avg > 0) {
+                                c.baselineAvg = avg;
+                                c.baselineLabel = `Ref. ${refYear} (${n}m)`;
+                                count++;
+                            }
+                        }
+                        store.save();
+                        app.render();
+                        ui.showToast(`Medias recuperadas en ${count} categoría(s) (${n} meses de ${refYear}) sin alterar tus movimientos ni asignaciones`, 'success');
+                    } catch (err) {
+                        console.error('Error importando medias desde backup:', err);
+                        ui.showToast('El archivo seleccionado no es un backup JSON válido', 'error');
+                    }
+                };
+                reader.readAsText(file);
             },
             setStartMonth: (val) => {
                 if (/^\d{4}-\d{2}$/.test(val || '')) {
@@ -11728,7 +11843,7 @@
                                     Planificación y Previsión
                                     ${!isAdmin ? `<span class="text-[10px] font-semibold text-gray-600 bg-gray-100 border px-2 py-0.5 rounded-full">Solo lectura</span>` : ''}
                                 </h2>
-                                <p class="text-xs text-gray-500 mt-0.5">Calendario futuro independiente de las transacciones reales. Base histórica: <strong>${fc.historyMonthsUsed} mes(es)</strong> · Previstos activos: <strong>${plannedList.filter(x => x.active !== false).length}</strong>.</p>
+                                <p class="text-xs text-gray-500 mt-0.5">Calendario futuro independiente de las transacciones reales. Base histórica: <strong>${fc.historyMonthsUsed} mes(es)</strong>${fc.hist?.baselineUsed ? ` · Ref. congeladas: <strong>${fc.hist.baselineUsed}</strong>` : ''} · Previstos activos: <strong>${plannedList.filter(x => x.active !== false).length}</strong>.</p>
                             </div>
                             <div class="flex flex-wrap items-center gap-2">
                                 <div class="flex items-center gap-1.5 bg-white border rounded-lg px-2.5 py-1.5 text-xs">
@@ -11745,7 +11860,9 @@
                                     <option value="6" ${planningApp._historyMonths === 6 ? 'selected' : ''}>Media 6m</option>
                                     <option value="12" ${planningApp._historyMonths === 12 ? 'selected' : ''}>Media 12m</option>
                                 </select>
-                                ${isAdmin ? `<button onclick="planningApp.openModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"><i class="fa-solid fa-plus"></i> Nuevo previsto</button>` : ''}
+                                ${isAdmin ? `<input type="file" id="plan-baseline-in" class="hidden" accept=".json" onchange="planningApp.importBaselinesFromBackup(event.target.files[0]); this.value='';">
+                                <button type="button" onclick="document.getElementById('plan-baseline-in').click()" class="bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors" title="Recuperar solo las medias de gasto por categoría desde un backup JSON previo sin modificar tus movimientos ni asignaciones actuales"><i class="fa-solid fa-clock-rotate-left"></i> Importar medias</button>
+                                <button onclick="planningApp.openModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"><i class="fa-solid fa-plus"></i> Nuevo previsto</button>` : ''}
                             </div>
                         </div>
 
@@ -14499,11 +14616,13 @@
             });
 
             const hadController = !!navigator.serviceWorker.controller;
-            let refreshing = false;
+            let updateNotified = false;
             navigator.serviceWorker.addEventListener('controllerchange', () => {
-                if (!hadController || refreshing) return;
-                refreshing = true;
-                window.location.reload();
+                if (!hadController || updateNotified) return;
+                updateNotified = true;
+                if (typeof ui !== 'undefined' && typeof ui.showToast === 'function') {
+                    ui.showToast('Nueva versión disponible. Recarga la app cuando quieras aplicarla.', 'info');
+                }
             });
         }
     </script>
