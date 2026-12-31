@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet text-sm sm:text-base"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden md:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v1.0</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v1.0.1</span>
                 </h1>
             </div>
             
@@ -118,7 +118,6 @@
                 <button onclick="app.setUserTab('transactions')" id="user-tab-transactions" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-right-left mr-1"></i>Transacciones</button>
                 <button onclick="app.setUserTab('reports')" id="user-tab-reports" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-chart-line mr-1"></i>Informes</button>
                 <button onclick="app.setUserTab('planning')" id="user-tab-planning" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-calendar-days mr-1"></i>Planificación</button>
-                <button onclick="app.setUserTab('wealth')" id="user-tab-wealth" class="whitespace-nowrap py-2.5 px-3 border-b-2 border-transparent text-gray-500 hover:text-gray-700 font-medium text-xs sm:text-sm"><i class="fa-solid fa-landmark mr-1"></i>Patrimonio</button>
             </div>
         </div>
 
@@ -2993,7 +2992,7 @@
                 } else {
                     document.getElementById('admin-subnav').classList.add('hidden');
                     document.getElementById('user-subnav')?.classList.remove('hidden');
-                    ['overview', 'transactions', 'reports', 'planning', 'wealth'].forEach(t => {
+                    ['overview', 'transactions', 'reports', 'planning'].forEach(t => {
                         const el = document.getElementById(`user-tab-${t}`);
                         if (!el) return;
                         if (app._userTab === t) el.classList.replace('border-transparent', 'border-emerald-500'), el.classList.replace('text-gray-500', 'text-emerald-600');
@@ -3002,8 +3001,7 @@
                     if (app._userTab === 'reports') reportsApp.render();
                     else if (app._userTab === 'transactions') app.renderAdminTransactions();
                     else if (app._userTab === 'planning') planningApp.render();
-                    else if (app._userTab === 'wealth') wealthApp.render();
-                    else app.renderViewer();
+                    else { app._userTab = 'overview'; app.renderViewer(); }
                 }
             },
             
@@ -3014,43 +3012,77 @@
                 const isRecStale = typeof daysSinceRec === 'number' && daysSinceRec > 7;
                 const mStart = `${month}-01`;
                 const [my, mm] = month.split('-').map(Number);
-                const mEnd = `${month}-${String(new Date(my, mm, 0).getDate()).padStart(2, '0')}`;
+                const daysInMonth = new Date(my, mm, 0).getDate();
+                const mEnd = `${month}-${String(daysInMonth).padStart(2, '0')}`;
                 const mSum = analytics.getSummary(mStart, mEnd);
                 const mBurn = analytics.getMonthlyBurnRate(month);
-                const burnWarn = mBurn.pctSpent > mBurn.pctElapsed + 10;
 
-                // 1. Indicadores generales + 2. Resumen del mes
-                let html = `<div class="max-w-3xl mx-auto space-y-6 pb-20">
-                    <div class="grid grid-cols-2 gap-4">
-                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold ${isRecStale ? 'text-red-500' : 'text-emerald-600'}">${daysSinceRec}</span><span class="text-sm text-gray-500">días</span></div></div>
-                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Edad del Dinero</span><div class="flex items-baseline gap-2"><span class="text-3xl font-bold text-indigo-600">${engine.getAgeOfMoney()}</span><span class="text-sm text-gray-500">días</span></div></div>
+                const todayObj = new Date();
+                const realNowM = getMonthString(todayObj);
+                const dayNow = month === realNowM ? todayObj.getDate() : (month < realNowM ? daysInMonth : 0);
+                const pctDays = Math.round((dayNow / Math.max(1, daysInMonth)) * 100);
+
+                const planMd = (typeof planning !== 'undefined' && typeof planning.buildForecast === 'function')
+                    ? planning.buildForecast(1, 6, month).monthData?.[month] || null
+                    : null;
+                const plannedIn = roundMoney(Number(planMd?.totalIncome) || 0);
+                const plannedOut = roundMoney(Number(planMd?.totalExpense) || 0);
+                const plannedNet = roundMoney(plannedIn - plannedOut);
+                const hasPlan = plannedIn > 0 || plannedOut > 0;
+                const pctSpentVsPlan = plannedOut > 0 ? Math.round((mSum.outflows / plannedOut) * 100) : mBurn.pctSpent;
+                const planWarn = pctSpentVsPlan > pctDays + 10;
+
+                // 1. Indicadores generales + 2. Resumen del mes (Real vs Planificado + Avance)
+                let html = `<div class="max-w-3xl mx-auto space-y-5 pb-20">
+                    <div class="grid grid-cols-2 gap-3 sm:gap-4">
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-[11px] sm:text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Última Conciliación</span><div class="flex items-baseline gap-2"><span class="text-2xl sm:text-3xl font-bold ${isRecStale ? 'text-red-500' : 'text-emerald-600'}">${daysSinceRec}</span><span class="text-sm text-gray-500">días</span></div></div>
+                        <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex flex-col items-center justify-center"><span class="text-[11px] sm:text-xs text-gray-500 font-medium uppercase tracking-wider mb-1">Edad del Dinero</span><div class="flex items-baseline gap-2"><span class="text-2xl sm:text-3xl font-bold text-indigo-600">${engine.getAgeOfMoney()}</span><span class="text-sm text-gray-500">días</span></div></div>
                     </div>
                     <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 space-y-3">
-                        <div class="flex items-center justify-between">
-                            <span class="text-xs font-bold uppercase tracking-wide text-gray-600">Resumen del mes (${month})</span>
-                            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${burnWarn ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}">Ritmo: ${mBurn.pctSpent}% / ${mBurn.pctElapsed}% mes</span>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <span class="text-xs font-bold uppercase tracking-wide text-gray-700">Resumen del mes (${month})</span>
+                            <button type="button" onclick="app.openUserAddTxModal()" class="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-semibold flex items-center gap-1 transition-colors"><i class="fa-solid fa-plus"></i>Añadir movimiento</button>
                         </div>
                         <div class="grid grid-cols-3 gap-2 text-center">
-                            <div><div class="text-sm sm:text-base font-bold text-emerald-600">+${formatCurrency(mSum.inflows)}</div><div class="text-[10px] text-gray-400">Ingresos</div></div>
-                            <div><div class="text-sm sm:text-base font-bold text-red-500">-${formatCurrency(mSum.outflows)}</div><div class="text-[10px] text-gray-400">Gastos</div></div>
-                            <div><div class="text-sm sm:text-base font-bold ${mSum.net >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(mSum.net)}</div><div class="text-[10px] text-gray-400">Ahorro (${mSum.savingsRate}%)</div></div>
+                            <div class="bg-gray-50/70 rounded-lg p-2">
+                                <div class="text-sm sm:text-base font-bold text-emerald-600">+${formatCurrency(mSum.inflows)}</div>
+                                <div class="text-[10px] text-gray-500 font-medium">Ingresos reales</div>
+                                ${hasPlan ? `<div class="text-[10px] text-gray-400 mt-0.5">Plan: +${formatCurrency(plannedIn)}</div>` : ''}
+                            </div>
+                            <div class="bg-gray-50/70 rounded-lg p-2">
+                                <div class="text-sm sm:text-base font-bold text-red-500">-${formatCurrency(mSum.outflows)}</div>
+                                <div class="text-[10px] text-gray-500 font-medium">Gastos reales</div>
+                                ${hasPlan ? `<div class="text-[10px] text-gray-400 mt-0.5">Plan: -${formatCurrency(plannedOut)}</div>` : ''}
+                            </div>
+                            <div class="bg-gray-50/70 rounded-lg p-2">
+                                <div class="text-sm sm:text-base font-bold ${mSum.net >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(mSum.net)}</div>
+                                <div class="text-[10px] text-gray-500 font-medium">Ahorro (${mSum.savingsRate}%)</div>
+                                ${hasPlan ? `<div class="text-[10px] text-gray-400 mt-0.5">Plan: ${formatCurrency(plannedNet)}</div>` : ''}
+                            </div>
                         </div>
-                        <div class="relative w-full h-2 bg-gray-100 rounded-full overflow-hidden" title="Gasto en variables vs día del mes">
-                            <div class="h-full ${burnWarn ? 'bg-amber-500' : 'bg-emerald-500'} rounded-full transition-all" style="width:${Math.min(100, mBurn.pctSpent)}%"></div>
-                            <div class="absolute top-0 bottom-0 w-0.5 bg-gray-800/70" style="left:${Math.min(100, mBurn.pctElapsed)}%" title="Progreso actual del mes"></div>
+                        <div class="space-y-1.5 pt-1">
+                            <div class="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+                                <span class="font-semibold ${planWarn ? 'text-amber-700' : 'text-emerald-700'}"><i class="fa-solid ${planWarn ? 'fa-triangle-exclamation' : 'fa-gauge-high'} mr-1"></i>Gasto real vs. ${plannedOut > 0 ? 'planificado' : 'presupuesto'}: <strong>${pctSpentVsPlan}%</strong></span>
+                                <span class="text-gray-500">Avance mes: <strong>día ${dayNow}/${daysInMonth} (${pctDays}%)</strong></span>
+                            </div>
+                            <div class="relative w-full h-2.5 bg-gray-100 rounded-full overflow-hidden" title="Gasto real vs. ${plannedOut > 0 ? 'gasto planificado' : 'presupuesto'} comparado con los días transcurridos del mes">
+                                <div class="h-full ${planWarn ? 'bg-amber-500' : 'bg-emerald-500'} rounded-full transition-all" style="width:${Math.min(100, pctSpentVsPlan)}%"></div>
+                                <div class="absolute top-0 bottom-0 w-0.5 bg-gray-900/80" style="left:${Math.min(100, pctDays)}%" title="Avance del mes: ${pctDays}%"></div>
+                            </div>
                         </div>
                     </div>`;
 
-                // 3. Cuentas y Saldos (ARRIBA y compactable)
-                if (store.data.accounts.length > 0) {
+                // 3. Cuentas y Saldos (Modo Usuario: SOLO corrientes y crédito, agrupadas por tipología, sin patrimonio total)
+                const userAccounts = (store.data.accounts || []).filter(a => a.type === 'checking' || a.type === 'credit');
+                if (userAccounts.length > 0) {
                     const baseCurr = currencyEngine.getBaseCurrency();
                     const accCollapsed = app._getAccountsCollapsed();
-                    let liq = 0, inv = 0, debt = 0, totalCreditAvail = 0, hasCreditLimit = false;
-                    store.data.accounts.forEach(a => {
-                        const b = engine.getAccountBalance(a.id);
-                        if (isDebtAccountType(a.type)) debt += b;
-                        else if (isInvestmentAccountType(a.type)) inv += b;
-                        else liq += b;
+                    const checkingAccs = userAccounts.filter(a => a.type === 'checking');
+                    const creditAccs = userAccounts.filter(a => a.type === 'credit');
+                    let liqChecking = 0, totalCreditDebt = 0, totalCreditAvail = 0, hasCreditLimit = false;
+                    checkingAccs.forEach(a => { liqChecking += engine.getAccountBalance(a.id); });
+                    creditAccs.forEach(a => {
+                        totalCreditDebt += engine.getAccountBalance(a.id);
                         const cs = getCreditStats(a);
                         if (cs) {
                             hasCreditLimit = true;
@@ -3058,74 +3090,60 @@
                             totalCreditAvail += cCurr === baseCurr ? cs.available : currencyEngine.toBase(cs.available, cCurr);
                         }
                     });
+                    liqChecking = roundMoney(liqChecking);
+                    totalCreditDebt = roundMoney(totalCreditDebt);
                     totalCreditAvail = roundMoney(totalCreditAvail);
-                    const patrimonioNeto = roundMoney(liq + inv + debt);
 
-                    const accCardsHtml = store.data.accounts.map(a => {
+                    const renderUserAccCard = (a) => {
                         const bBase = engine.getAccountBalance(a.id);
                         const bNative = engine.getAccountBalanceNative(a.id);
                         const curr = currencyEngine.getAccountCurrency(a);
                         const isForeign = curr !== baseCurr;
                         const missingRate = isForeign && !currencyEngine.hasRate(curr);
-                        const badgeCls = currencyEngine.isCrypto(curr)
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-indigo-100 text-indigo-700';
+                        const badgeCls = currencyEngine.isCrypto(curr) ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-700';
                         const currBadge = isForeign ? `<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeCls}">${escapeHtml(curr)}</span>` : '';
-                        const subEq = isForeign
-                            ? `<span class="text-[10px] ${missingRate ? 'text-amber-600' : 'text-gray-400'}">≈ ${formatCurrency(bBase, baseCurr)}${missingRate ? ' · sin cambio' : ''}</span>`
-                            : '';
+                        const subEq = isForeign ? `<span class="text-[10px] ${missingRate ? 'text-amber-600' : 'text-gray-400'}">≈ ${formatCurrency(bBase, baseCurr)}${missingRate ? ' · sin cambio' : ''}</span>` : '';
                         return `
-                        <div onclick="app.viewAccountTxs('${a.id}')" class="bg-white rounded-xl shadow-sm border border-gray-100 p-4 flex justify-between items-center cursor-pointer hover:border-emerald-300 transition-colors">
-                            <div>
+                        <div onclick="app.viewAccountTxs('${a.id}')" class="bg-white rounded-xl shadow-sm border border-gray-100 p-3.5 flex justify-between items-center cursor-pointer hover:border-emerald-300 transition-colors">
+                            <div class="min-w-0 pr-2">
                                 <div class="font-medium text-gray-800 flex items-center flex-wrap">${escapeHtml(a.name)}${currBadge}</div>
                                 <div class="text-xs text-gray-400">${ACCOUNT_TYPE_LABELS[a.type] || 'Otra'}</div>
                                 ${renderCreditLimitBar(a, bNative, curr)}
                             </div>
-                            <div class="text-right flex flex-col items-end">
-                                <span class="font-bold text-lg ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : 'text-gray-900'}">${isForeign ? formatCurrencyExact(bNative, curr) : formatCurrency(bBase, baseCurr)}</span>
+                            <div class="text-right flex flex-col items-end shrink-0">
+                                <span class="font-bold text-base sm:text-lg ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : 'text-gray-900'}">${isForeign ? formatCurrencyExact(bNative, curr) : formatCurrency(bBase, baseCurr)}</span>
                                 ${subEq}
                                 <span class="text-[10px] text-emerald-600 mt-0.5 flex items-center gap-1">Ver mvtos <i class="fa-solid fa-arrow-right"></i></span>
                             </div>
                         </div>`;
-                    }).join('');
+                    };
+
+                    const groupsHtml = [
+                        { list: checkingAccs, label: 'Cuentas Corrientes', icon: 'fa-building-columns', cls: 'text-emerald-700', total: liqChecking },
+                        { list: creditAccs, label: 'Tarjetas de Crédito', icon: 'fa-credit-card', cls: 'text-sky-700', total: totalCreditDebt }
+                    ].filter(g => g.list.length > 0).map(g => `
+                        <div class="space-y-2">
+                            <div class="flex items-center justify-between px-1 text-[11px] font-bold uppercase tracking-wide ${g.cls}">
+                                <span><i class="fa-solid ${g.icon} mr-1.5"></i>${g.label} (${g.list.length})</span>
+                                <span class="${g.total < 0 ? 'text-red-600' : ''}">${formatCurrency(g.total)}</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">${g.list.map(renderUserAccCard).join('')}</div>
+                        </div>`).join('');
 
                     html += `<div class="bg-white rounded-xl shadow-sm border border-gray-100 overflow-hidden">
                         <button type="button" onclick="app.toggleUserAccounts()" class="w-full text-left bg-gray-50 hover:bg-gray-100/80 px-4 py-3 ${accCollapsed ? '' : 'border-b border-gray-100'} flex flex-wrap items-center justify-between gap-2 transition-colors">
                             <div class="flex items-center gap-2">
                                 <i class="fa-solid fa-chevron-${accCollapsed ? 'right' : 'down'} text-xs text-gray-400 w-3"></i>
                                 <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wide">Cuentas y Saldos</h2>
-                                <span class="text-[10px] text-gray-400 font-normal">(${store.data.accounts.length})</span>
+                                <span class="text-[10px] text-gray-400 font-normal">(${userAccounts.length})</span>
                             </div>
                             <div class="flex flex-wrap items-center gap-3 text-[11px] font-semibold">
-                                <span class="text-gray-500">Liquidez: <strong class="text-emerald-600">${formatCurrency(liq)}</strong></span>
-                                ${inv !== 0 ? `<span class="text-gray-500">Inversión/Cripto: <strong class="text-indigo-600">${formatCurrency(inv)}</strong></span>` : ''}
-                                ${debt !== 0 ? `<span class="text-gray-500">Deuda: <strong class="text-red-500">${formatCurrency(debt)}</strong></span>` : ''}
+                                <span class="text-gray-500">Corrientes: <strong class="text-emerald-600">${formatCurrency(liqChecking)}</strong></span>
+                                ${totalCreditDebt !== 0 ? `<span class="text-gray-500">Tarjetas: <strong class="text-red-500">${formatCurrency(totalCreditDebt)}</strong></span>` : ''}
                                 ${hasCreditLimit ? `<span class="text-gray-500">Crédito disp.: <strong class="text-sky-600">${formatCurrency(totalCreditAvail)}</strong></span>` : ''}
-                                <span class="text-gray-700 bg-white border border-gray-200 px-2 py-0.5 rounded-full">Patrimonio: <strong class="${patrimonioNeto >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(patrimonioNeto)}</strong></span>
                             </div>
                         </button>
-                        ${accCollapsed ? '' : `<div class="p-3 grid grid-cols-1 sm:grid-cols-2 gap-3 bg-gray-50/40">${accCardsHtml}</div>`}
-                    </div>`;
-                }
-
-                // 3b. Resumen rápido de Patrimonio Total (solo si hay bienes o pasivos registrados)
-                if ((store.data.assets || []).length > 0 || (store.data.liabilities || []).length > 0) {
-                    const ws = wealth.getSummary();
-                    html += `<div onclick="app.setUserTab('wealth')" class="bg-white rounded-xl shadow-sm border border-gray-100 px-4 py-3 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:border-indigo-300 transition-colors">
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center"><i class="fa-solid fa-landmark text-sm"></i></div>
-                            <div>
-                                <div class="text-xs font-bold uppercase tracking-wide text-gray-700">Patrimonio Neto Total</div>
-                                <div class="text-[11px] text-gray-400">Activos: ${formatCurrency(ws.totalAssets)} · Pasivos: ${formatCurrency(ws.totalDebt)}</div>
-                            </div>
-                        </div>
-                        <div class="flex items-center gap-3">
-                            <div class="text-right">
-                                <div class="text-lg font-bold ${ws.netWorth >= 0 ? 'text-emerald-700' : 'text-red-600'}">${formatCurrency(ws.netWorth)}</div>
-                                ${ws.debtRatioPct > 0 ? `<div class="text-[10px] text-gray-400">Endeudamiento: ${ws.debtRatioPct}%</div>` : ''}
-                            </div>
-                            <i class="fa-solid fa-chevron-right text-xs text-gray-300"></i>
-                        </div>
+                        ${accCollapsed ? '' : `<div class="p-3 space-y-4 bg-gray-50/40">${groupsHtml}</div>`}
                     </div>`;
                 }
 
@@ -4643,7 +4661,7 @@
                             app._lastTxSummary = { count: txs.length, allCount: allTxs.length, incCount, incSum, expCount, expSum, trCount, trSum, netSum, uncatCount, clearedCount, pendingCount, baseCurr };
                             return `<div class="flex flex-wrap items-center justify-between text-[11px] text-gray-600 px-1 gap-2">
                                 <div class="flex flex-wrap items-center gap-1.5">
-                                    <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length}${isReadOnly ? ' (solo lectura)' : ''}</span>
+                                    <span>Mostrando <strong>${txs.length}</strong> de ${allTxs.length}${isReadOnly ? ` <button type="button" onclick="app.openUserAddTxModal()" class="ml-2 px-2 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-md text-[11px] font-semibold"><i class="fa-solid fa-plus mr-1"></i>Añadir movimiento</button>` : ''}</span>
                                     ${txs.length > 0 ? `
                                         <span class="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 font-medium" title="Ingresos visibles (excl. transferencias)">Ingresos (${incCount}): <strong>+${formatCurrencyExact(incSum, baseCurr)}</strong></span>
                                         <span class="px-2 py-0.5 rounded-full bg-red-50 text-red-700 border border-red-200 font-medium" title="Gastos visibles (excl. transferencias)">Gastos (${expCount}): <strong>${formatCurrencyExact(expSum, baseCurr)}</strong></span>
@@ -4837,17 +4855,96 @@
                 app.render();
             },
             toggleTx: (id, c) => { const t = store.data.transactions.find(x => x.id === id); if(t) { t.cleared = c; if(c) store.data.settings.lastReconciled = getTodayLocalISO(); store.save(); } },
+            openUserAddTxModal: () => {
+                const allowedAccs = (store.data.accounts || []).filter(a => a.type === 'checking' || a.type === 'credit');
+                if (allowedAccs.length === 0) {
+                    return ui.showToast('No hay cuentas corrientes ni tarjetas de crédito disponibles', 'error');
+                }
+                const accOpts = allowedAccs.map(a => `<option value="${a.id}">${escapeHtml(a.name)} (${a.type === 'credit' ? 'Tarjeta' : 'Corriente'})</option>`).join('');
+                const catOpts = engine.buildGroupedCategoryOptions('', { emptyLabel: '-- Sin categoría / Ingreso --' });
+                const body = `
+                    <div class="space-y-3 text-sm">
+                        <div class="grid grid-cols-2 gap-2 text-xs font-semibold">
+                            <label class="flex items-center justify-center gap-1.5 border rounded-lg py-2 cursor-pointer bg-red-50/70 border-red-200 text-red-700"><input type="radio" name="utx-sign" value="-1" checked class="text-red-600"> Gasto</label>
+                            <label class="flex items-center justify-center gap-1.5 border rounded-lg py-2 cursor-pointer bg-emerald-50/70 border-emerald-200 text-emerald-700"><input type="radio" name="utx-sign" value="1" class="text-emerald-600"> Ingreso</label>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div><label class="block text-xs text-gray-500 mb-1">Fecha</label><input type="date" id="utx-date" value="${getTodayLocalISO()}" class="w-full border rounded-lg p-2 text-sm"></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Importe</label><input type="number" step="0.01" min="0.01" id="utx-amount" placeholder="0.00" class="w-full border rounded-lg p-2 text-sm text-right"></div>
+                        </div>
+                        <div><label class="block text-xs text-gray-500 mb-1">Concepto</label><input type="text" id="utx-payee" placeholder="Ej. Mercadona, Farmacia..." class="w-full border rounded-lg p-2 text-sm"></div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <div><label class="block text-xs text-gray-500 mb-1">Cuenta (Corriente / Crédito)</label><select id="utx-acc" class="w-full border rounded-lg p-2 text-sm">${accOpts}</select></div>
+                            <div><label class="block text-xs text-gray-500 mb-1">Categoría</label><select id="utx-cat" class="w-full border rounded-lg p-2 text-sm">${catOpts}</select></div>
+                        </div>
+                    </div>`;
+                const footer = `<button type="button" onclick="ui.closeModal()" class="px-4 py-2 border rounded-lg text-sm">Cancelar</button>
+                    <button type="button" onclick="app.saveUserAddTx()" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Guardar movimiento</button>`;
+                ui.showModal('Añadir movimiento', body, footer);
+            },
+            saveUserAddTx: () => {
+                const sign = parseInt(document.querySelector('input[name="utx-sign"]:checked')?.value || '-1', 10) >= 0 ? 1 : -1;
+                const date = document.getElementById('utx-date')?.value || '';
+                const payee = (document.getElementById('utx-payee')?.value || '').trim();
+                const accId = document.getElementById('utx-acc')?.value || '';
+                const catId = document.getElementById('utx-cat')?.value || null;
+                const acc = (store.data.accounts || []).find(a => a.id === accId && (a.type === 'checking' || a.type === 'credit'));
+                if (!acc) return ui.showToast('Solo se permiten cuentas corrientes o tarjetas de crédito', 'error');
+                const curr = currencyEngine.getAccountCurrency(acc);
+                const rawMag = roundAmountForCurrency(Math.abs(parseFloat(document.getElementById('utx-amount')?.value)), curr);
+                if (!date || !payee || isNaN(rawMag) || rawMag <= 0) {
+                    return ui.showToast('Rellena fecha, concepto e importe mayor que 0', 'error');
+                }
+                const amount = sign * rawMag;
+                store.pushUndo(`Añadir "${payee}"`);
+                store.data.transactions.push({
+                    id: generateId(),
+                    date,
+                    payee,
+                    type: 'standard',
+                    categoryId: catId || null,
+                    accountId: acc.id,
+                    currency: curr,
+                    amount,
+                    hash: engine.computeTxHash(date, amount, payee, acc.id),
+                    cleared: false,
+                    author: getFamilyAuthor() || undefined
+                });
+                store.save();
+                ui.closeModal();
+                app.render();
+                ui.showToast('Movimiento registrado', 'success');
+            },
             // --- ADMIN ACCOUNTS ---
             renderAdminAccounts: () => {
                 const accCollapsed = ui.isCollapsed('admin_accounts');
                 const baseCurr = currencyEngine.getBaseCurrency();
                 let liq = 0, inv = 0, debt = 0, totalCreditAvail = 0, hasCreditLimit = false;
-                const accRows = store.data.accounts.map(a => {
+                const renderAdminAccRow = (a) => {
                     const bBase = engine.getAccountBalance(a.id);
                     const bNative = engine.getAccountBalanceNative(a.id);
                     const curr = currencyEngine.getAccountCurrency(a);
                     const isForeign = curr !== baseCurr;
                     const missingRate = isForeign && !currencyEngine.hasRate(curr);
+                    const typeLabel = ACCOUNT_TYPE_LABELS[a.type] || 'Otra';
+                    const badgeCls = currencyEngine.isCrypto(curr) ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-700';
+                    const currBadge = isForeign ? `<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeCls}">${escapeHtml(curr)}</span>` : `<span class="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">${escapeHtml(curr)}</span>`;
+                    const intCfg = a.interest;
+                    const intBadge = (supportsAutoInterest(a.type) && intCfg?.enabled && Number(intCfg.ratePct) > 0)
+                        ? `<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${a.type === 'crypto' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}" title="Próximo abono: ${escapeHtml(intCfg.nextDate || '—')}"><i class="fa-solid fa-percent text-[9px] mr-0.5"></i>${intCfg.ratePct}% · ${escapeHtml(interestEngine.formatFreq(intCfg))}${intCfg.nextDate ? ` · Próx. ${escapeHtml(intCfg.nextDate)}` : ''}</span>`
+                        : '';
+                    const autoPayBadge = (a.type === 'credit' && a.autoPay?.enabled)
+                        ? `<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200"><i class="fa-solid fa-rotate text-[9px] mr-0.5"></i>Auto ${a.autoPay.dayOfMonth === 'last' ? 'último día' : `día ${a.autoPay.dayOfMonth || 1}`}</span>`
+                        : '';
+                    const balHtml = isForeign
+                        ? `<div class="text-right"><div class="text-xl font-bold ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : ''}">${formatCurrencyExact(bNative, curr)}</div><div class="text-[11px] ${missingRate ? 'text-amber-600 font-medium' : 'text-gray-400'}">≈ ${formatCurrency(bBase, baseCurr)}${missingRate ? ' · sin tipo de cambio' : ''}</div></div>`
+                        : `<div class="text-xl font-bold ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : ''}">${formatCurrency(bBase, baseCurr)}</div>`;
+                    return `<div class="p-4 sm:p-5 flex justify-between items-center group hover:bg-gray-50 transition-colors"><div class="min-w-0 flex-1 pr-3"><div class="font-medium flex items-center flex-wrap gap-y-1">${escapeHtml(a.name)}${currBadge}${intBadge}${autoPayBadge}</div><div class="text-xs text-gray-500">${typeLabel}</div>${renderCreditLimitBar(a, bNative, curr)}</div><div class="flex items-center gap-3 sm:gap-4 shrink-0">${balHtml}<button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 sm:opacity-0 sm:group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
+                };
+                store.data.accounts.forEach(a => {
+                    const bBase = engine.getAccountBalance(a.id);
+                    const bNative = engine.getAccountBalanceNative(a.id);
+                    const curr = currencyEngine.getAccountCurrency(a);
                     if (isDebtAccountType(a.type)) { debt += bBase; }
                     else if (isInvestmentAccountType(a.type)) { inv += bBase; }
                     else { liq += bBase; }
@@ -4856,17 +4953,22 @@
                         hasCreditLimit = true;
                         totalCreditAvail += curr === baseCurr ? cs.available : currencyEngine.toBase(cs.available, curr);
                     }
-                    const typeLabel = ACCOUNT_TYPE_LABELS[a.type] || 'Otra';
-                    const badgeCls = currencyEngine.isCrypto(curr) ? 'bg-amber-100 text-amber-800' : 'bg-indigo-100 text-indigo-700';
-                    const currBadge = isForeign ? `<span class="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded ${badgeCls}">${escapeHtml(curr)}</span>` : `<span class="ml-1.5 text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500">${escapeHtml(curr)}</span>`;
-                    const intCfg = a.interest;
-                    const intBadge = (supportsAutoInterest(a.type) && intCfg?.enabled && Number(intCfg.ratePct) > 0)
-                        ? `<span class="ml-1.5 text-[10px] font-semibold px-1.5 py-0.5 rounded ${a.type === 'crypto' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'bg-emerald-50 text-emerald-700 border border-emerald-200'}" title="Próximo abono: ${escapeHtml(intCfg.nextDate || '—')}"><i class="fa-solid fa-percent text-[9px] mr-0.5"></i>${intCfg.ratePct}% · ${escapeHtml(interestEngine.formatFreq(intCfg))}${intCfg.nextDate ? ` · Próx. ${escapeHtml(intCfg.nextDate)}` : ''}</span>`
-                        : '';
-                    const balHtml = isForeign
-                        ? `<div class="text-right"><div class="text-xl font-bold ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : ''}">${formatCurrencyExact(bNative, curr)}</div><div class="text-[11px] ${missingRate ? 'text-amber-600 font-medium' : 'text-gray-400'}">≈ ${formatCurrency(bBase, baseCurr)}${missingRate ? ' · sin tipo de cambio' : ''}</div></div>`
-                        : `<div class="text-xl font-bold ${bBase < 0 && isDebtAccountType(a.type) ? 'text-red-600' : ''}">${formatCurrency(bBase, baseCurr)}</div>`;
-                    return `<div class="p-5 flex justify-between items-center group hover:bg-gray-50 transition-colors"><div class="min-w-0 flex-1 pr-3"><div class="font-medium flex items-center flex-wrap gap-y-1">${escapeHtml(a.name)}${currBadge}${intBadge}</div><div class="text-xs text-gray-500">${typeLabel}</div>${renderCreditLimitBar(a, bNative, curr)}</div><div class="flex items-center gap-4 shrink-0">${balHtml}<button onclick="settingsApp.openAccountModal('${a.id}')" class="text-gray-400 hover:text-gray-600 opacity-0 group-hover:opacity-100 transition"><i class="fa-solid fa-pen-to-square"></i></button></div></div>`;
+                });
+                const accTypeGroups = [
+                    { label: 'Corrientes y Efectivo', icon: 'fa-building-columns', hdrCls: 'bg-emerald-50/70 text-emerald-800 border-emerald-100', accs: store.data.accounts.filter(a => a.type === 'checking' || a.type === 'cash') },
+                    { label: 'Tarjetas de Crédito', icon: 'fa-credit-card', hdrCls: 'bg-sky-50/70 text-sky-800 border-sky-100', accs: store.data.accounts.filter(a => a.type === 'credit') },
+                    { label: 'Préstamos e Hipotecas', icon: 'fa-house-chimney', hdrCls: 'bg-red-50/70 text-red-800 border-red-100', accs: store.data.accounts.filter(a => a.type === 'loan' || a.type === 'mortgage') },
+                    { label: 'Ahorro, Inversión y Cripto', icon: 'fa-chart-line', hdrCls: 'bg-indigo-50/70 text-indigo-800 border-indigo-100', accs: store.data.accounts.filter(a => isInvestmentAccountType(a.type)) }
+                ].filter(g => g.accs.length > 0);
+                const accRows = accTypeGroups.map(g => {
+                    const grpTotal = roundMoney(g.accs.reduce((s, a) => s + engine.getAccountBalance(a.id), 0));
+                    return `<div class="border-b border-gray-200 last:border-b-0">
+                        <div class="px-5 py-2 border-b text-xs font-bold uppercase tracking-wide flex items-center justify-between ${g.hdrCls}">
+                            <span><i class="fa-solid ${g.icon} mr-1.5"></i>${g.label} (${g.accs.length})</span>
+                            <span class="${grpTotal < 0 ? 'text-red-700' : ''}">${formatCurrency(grpTotal, baseCurr)}</span>
+                        </div>
+                        <div class="divide-y divide-gray-100">${g.accs.map(renderAdminAccRow).join('')}</div>
+                    </div>`;
                 }).join('');
                 const patrimonioNeto = roundMoney(liq + inv + debt);
                 const hasForeign = currencyEngine.getActiveForeignCodes().length > 0;
@@ -8518,8 +8620,8 @@
                     content = `
                         <div class="space-y-4">
                             <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Usuario — Consulta Familiar (Solo lectura)</div>
-                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas y saldos → detalle por categorías) para que cualquier miembro consulte el estado familiar <strong>sin riesgo de alterar datos</strong>. Además incluye acceso directo en solo lectura a <strong>Transacciones</strong>, <strong>Informes</strong>, <strong>Planificación</strong> y <strong>Patrimonio</strong>.</p>
+                                <div class="flex items-center gap-2 text-emerald-800 font-bold text-base"><i class="fa-solid fa-eye"></i> Modo Usuario — Consulta Familiar</div>
+                                <p class="text-sm text-emerald-900/85">Está ordenado <strong>de lo general a lo específico</strong> (indicadores → resumen del mes → cuentas corrientes y de crédito → detalle por categorías) para consultar el estado del mes y <strong>registrar gastos/ingresos manuales</strong> en cuentas corrientes o de crédito. El <strong>Patrimonio neto</strong>, el <strong>Ahorro</strong>, las <strong>Inversiones</strong> y las <strong>Criptos</strong> quedan reservados al modo Admin.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -8530,16 +8632,17 @@
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-line text-sky-500 mr-1.5"></i>Resumen del mes y barra de ritmo</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-chart-line text-sky-500 mr-1.5"></i>Resumen del mes y barra de avance</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Resume los <strong>Ingresos</strong>, <strong>Gastos</strong> y <strong>Ahorro Neto (%)</strong> del mes sin contar transferencias internas entre cuentas familiares.</li>
-                                        <li>La <strong>barra horizontal</strong> compara el <em>% gastado en categorías variables</em> con la <em>marca vertical negra</em> (día actual del mes). Si el relleno supera la marca en más de un 10%, se pone en ámbar: significa que este mes se está gastando más rápido de lo habitual.</li>
+                                        <li>Compara <strong>Ingresos</strong>, <strong>Gastos</strong> y <strong>Ahorro (%)</strong> <em>reales</em> frente a lo <em>planificado</em> del mes (sin contar transferencias internas ni saldos iniciales).</li>
+                                        <li>La <strong>barra horizontal</strong> compara el <em>% de gasto real vs. planificado</em> con la <em>marca vertical</em> (avance en días del mes: <code>día D/T · Y%</code>). Si el gasto supera el avance en más de un 10%, se marca en ámbar.</li>
+                                        <li>El botón <strong>+ Añadir movimiento</strong> permite registrar manualmente un gasto o ingreso usando únicamente cuentas <em>Corrientes</em> o <em>Tarjetas de Crédito</em>.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
-                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos (arriba y compactable)</h4>
+                                    <h4 class="font-bold text-gray-800"><i class="fa-solid fa-wallet text-gray-600 mr-1.5"></i>Cuentas y Saldos (agrupadas)</h4>
                                     <ul class="list-disc pl-5 space-y-1.5 text-gray-600">
-                                        <li>Pulsa la cabecera de <strong>Cuentas y Saldos</strong> para <strong>compactarla o desplegarla</strong>; incluso compactada muestra la <strong>Liquidez</strong>, la <strong>Deuda</strong> (si hay tarjetas) y el <strong>Patrimonio Neto</strong>.</li>
+                                        <li>Agrupadas por tipología: en modo Usuario muestra únicamente <strong>Cuentas Corrientes</strong> y <strong>Tarjetas de Crédito</strong> (con su límite y crédito disponible), ocultando ahorro, inversión, cripto, préstamos, hipotecas y patrimonio total.</li>
                                         <li>Pulsa cualquier tarjeta de cuenta para abrir una lista con sus últimos movimientos, categoría y transferencias internas (<code>⇄</code>).</li>
                                         <li><strong>Navegación por meses:</strong> usa las flechas <code>&lt; / &gt;</code> de la barra superior para consultar meses anteriores o siguientes sin modificar el mes guardado en la nube.</li>
                                     </ul>
@@ -8699,7 +8802,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v1.0)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v1.0.1)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8743,7 +8846,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v1.0</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v1.0.1</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8751,7 +8854,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v1.0)', helpApp.buildHtml(helpApp._section, true), `<button type="button" onclick="tutorialApp.open(0)" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"><i class="fa-solid fa-graduation-cap mr-1.5"></i>Tutorial rápido (5 pasos)</button><button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v1.0.1)', helpApp.buildHtml(helpApp._section, true), `<button type="button" onclick="tutorialApp.open(0)" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"><i class="fa-solid fa-graduation-cap mr-1.5"></i>Tutorial rápido (5 pasos)</button><button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -8841,7 +8944,7 @@
                 const nextBtn = tutorialApp._step < total - 1
                     ? `<button type="button" onclick="tutorialApp.open(${tutorialApp._step + 1})" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold">Siguiente →</button>`
                     : `<button type="button" onclick="try{localStorage.setItem('zerobudget_tutorial_done_v1','1');}catch{}; ui.closeModal();" class="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"><i class="fa-solid fa-check mr-1"></i>¡Listo para empezar!</button>`;
-                ui.showModal('Tutorial rápido — ZeroBudget v1.0', body, `${prevBtn}${nextBtn}`, 'max-w-lg');
+                ui.showModal('Tutorial rápido — ZeroBudget v1.0.1', body, `${prevBtn}${nextBtn}`, 'max-w-lg');
             }
         };
 
