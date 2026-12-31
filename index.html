@@ -72,7 +72,7 @@
                     <i class="fa-solid fa-wallet"></i>
                 </div>
                 <h1 class="text-xl font-bold tracking-tight text-gray-900 hidden sm:block">
-                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.8</span>
+                    ZeroBudget <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.9</span>
                 </h1>
             </div>
             
@@ -278,6 +278,7 @@
                 status
             };
         };
+        const isPastMonthStr = (mStr) => /^\d{4}-\d{2}$/.test(String(mStr || '')) && String(mStr) < getMonthString(new Date());
 
         // --- MOTOR DE INTERESES AUTOMÁTICOS (Ahorro · Lending · Staking) ---
         const INTEREST_FREQ_LABELS = {
@@ -2392,6 +2393,7 @@
                 return Math.round(tail.reduce((a, b) => a + b, 0) / tail.length);
             },
             autoAssignMonth: (month) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se puede auto-asignar un mes anterior al actual', 'error');
                 if (!store.data.allocations[month]) store.data.allocations[month] = {};
                 const prevMonth = getPrevMonthString(month);
                 let tba = engine.getToBeAssigned(month);
@@ -2462,10 +2464,11 @@
                         if (!a.currency) a.currency = baseCurr;
                     });
                     store.data.settings.schemaVersion = 4;
-                    // Al abrir la app, posicionarse siempre en el mes real actual (sin alterar histórico ni lastReconciled)
+                    // Al abrir la app, posicionarse siempre en el mes real actual y en Presupuesto (sin alterar histórico ni lastReconciled)
                     if (forceCurrentMonth || !app._monthInitialized) {
                         const nowMonth = getMonthString(new Date());
                         store.data.settings.currentMonth = nowMonth;
+                        store.data.settings.activeTab = 'budget';
                         if (app._txFilter) {
                             app._txFilter.month = '__current__';
                             app._txFilter.from = '';
@@ -3194,44 +3197,64 @@
                         .filter(t => t.date && t.date.startsWith(`${budY}-`))
                         .map(t => parseInt(t.date.slice(5, 7), 10))
                 );
+                const realNowMonth = getMonthString(new Date());
+                const isPastMonth = isPastMonthStr(month);
                 const budMonthBtns = budMonthShort.map((lbl, idx) => {
                     const mNum = idx + 1;
                     const ym = `${budY}-${String(mNum).padStart(2, '0')}`;
                     const isAct = mNum === budM;
+                    const isPastBtn = ym < realNowMonth;
                     const hasTx = activeMonthsInYear.has(mNum);
-                    return `<button type="button" onclick="store.data.settings.currentMonth='${ym}'; app.render();" class="relative flex-1 min-w-[38px] px-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${isAct ? 'bg-emerald-600 text-white shadow-sm' : 'bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700'}">${lbl}${hasTx ? `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full ${isAct ? 'bg-emerald-200' : 'bg-emerald-400'}"></span>` : `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full bg-transparent"></span>`}</button>`;
+                    const btnCls = isAct
+                        ? (isPastBtn ? 'bg-slate-800 text-white shadow-sm ring-1 ring-slate-600' : 'bg-emerald-600 text-white shadow-sm')
+                        : (isPastBtn ? 'bg-slate-100 text-slate-500 hover:bg-slate-200 hover:text-slate-700' : 'bg-gray-50 text-gray-600 hover:bg-emerald-50 hover:text-emerald-700');
+                    const dotCls = isAct ? (isPastBtn ? 'bg-amber-300' : 'bg-emerald-200') : (isPastBtn ? 'bg-slate-400' : 'bg-emerald-400');
+                    return `<button type="button" onclick="store.data.settings.currentMonth='${ym}'; app.render();" class="relative flex-1 min-w-[38px] px-1.5 py-1.5 rounded-lg text-[11px] font-semibold transition ${btnCls}" title="${isPastBtn ? 'Mes histórico (solo lectura)' : ''}">${lbl}${isPastBtn ? ' <i class="fa-solid fa-lock text-[8px] opacity-70"></i>' : ''}${hasTx ? `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full ${dotCls}"></span>` : `<span class="block mx-auto mt-0.5 w-1 h-1 rounded-full bg-transparent"></span>`}</button>`;
                 }).join('');
 
-                let html = `<div class="max-w-5xl mx-auto space-y-4 pb-20">
+                const pastMonthBannerHtml = isPastMonth ? `
+                    <div class="bg-slate-900 border border-slate-700 text-slate-100 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-md">
+                        <div class="flex items-start gap-2.5">
+                            <span class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 mt-0.5"><i class="fa-solid fa-lock"></i></span>
+                            <div>
+                                <div class="font-bold text-amber-300 uppercase tracking-wide text-[11px]">Datos históricos · Solo lectura (${escapeHtml(month)})</div>
+                                <p class="text-slate-300 mt-0.5">Estás consultando un mes anterior al actual (<strong>${escapeHtml(realNowMonth)}</strong>). No se pueden modificar asignaciones ni previsiones en meses pasados.</p>
+                            </div>
+                        </div>
+                        <button type="button" onclick="store.data.settings.currentMonth='${realNowMonth}'; app.render();" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap transition-colors shrink-0"><i class="fa-solid fa-calendar-day mr-1"></i>Ir al mes actual</button>
+                    </div>` : '';
+
+                let html = `<div class="max-w-5xl mx-auto space-y-4 pb-20 ${isPastMonth ? 'bg-slate-900/95 rounded-2xl p-4 sm:p-5 border border-slate-700 shadow-inner' : ''}">
                     <div class="sticky-bar space-y-2.5">
-                        <div class="${tba >= 0 ? 'bg-emerald-600' : 'bg-red-600'} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
+                        <div class="${isPastMonth ? 'bg-slate-800 border border-slate-600' : (tba >= 0 ? 'bg-emerald-600' : 'bg-red-600')} text-white rounded-xl shadow-lg p-5 flex flex-col sm:flex-row items-center justify-between gap-4">
                             <div class="flex-1 w-full">
-                                <h2 class="text-emerald-100 text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar</h2>
+                                <h2 class="${isPastMonth ? 'text-slate-300' : 'text-emerald-100'} text-sm font-semibold uppercase tracking-widest mb-1.5">Disponible para Asignar${isPastMonth ? ' <span class="ml-1.5 text-[10px] px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30 normal-case"><i class="fa-solid fa-lock mr-1"></i>Histórico</span>' : ''}</h2>
                                 <div class="flex flex-col md:flex-row items-start md:items-end gap-3 md:gap-4 w-full">
                                     <div class="text-3xl md:text-5xl font-bold tracking-tight">${formatCurrency(tba)}</div>
                                     <div class="text-sm bg-black/15 px-3 py-1.5 rounded-lg flex items-center gap-2 w-full md:w-auto mt-1 md:mt-0 mb-0.5">
                                         <span>Real: <span class="font-bold">${formatCurrency(realCash)}</span></span>
-                                        <span class="text-emerald-200 border-l border-emerald-400/30 pl-2">Previsto (Ej. Nómina):</span>
-                                        <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" onchange="app.updateExpectedIncome('${month}', this.value)" class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-emerald-100/50 font-bold">
+                                        <span class="${isPastMonth ? 'text-slate-300 border-slate-500/40' : 'text-emerald-200 border-emerald-400/30'} border-l pl-2">Previsto (Ej. Nómina):</span>
+                                        <input type="number" step="0.01" value="${expected ? expected.toFixed(2) : ''}" placeholder="0.00" ${isPastMonth ? 'disabled title="No editable en meses anteriores al actual"' : `onchange="app.updateExpectedIncome('${month}', this.value)"`} class="bg-transparent border-b border-white/30 text-white w-20 outline-none text-right focus:border-white transition-colors placeholder-emerald-100/50 font-bold ${isPastMonth ? 'opacity-50 cursor-not-allowed' : ''}">
                                     </div>
                                 </div>
                             </div>
                             <div class="flex flex-wrap sm:flex-col lg:flex-row items-stretch sm:items-end lg:items-center gap-2 shrink-0 w-full sm:w-auto">
-                                ${hist.monthsUsed >= 1 ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-4 py-2 rounded-lg text-white text-xs font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
-                                <button onclick="engine.autoAssignMonth('${month}')" class="bg-white/20 hover:bg-white/30 backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap"><i class="fa-solid fa-wand-magic-sparkles"></i> Auto-asignar</button>
+                                ${hist.monthsUsed >= 1 && !isPastMonth ? `<button type="button" onclick="app.adjustAllTargetsToAvg()" class="bg-black/15 hover:bg-black/25 backdrop-blur-sm px-4 py-2 rounded-lg text-white text-xs font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap" title="Ajustar los objetivos mensuales (categorías sin fecha límite) a la media de los últimos ${hist.monthsUsed} mes(es)"><i class="fa-solid fa-scale-balanced"></i> Metas = media (${avgMonthsLbl})</button>` : ''}
+                                <button ${isPastMonth ? 'disabled title="No se puede auto-asignar un mes anterior al actual"' : `onclick="engine.autoAssignMonth('${month}')"`} class="bg-white/20 ${isPastMonth ? 'opacity-40 cursor-not-allowed' : 'hover:bg-white/30'} backdrop-blur-sm px-5 py-2.5 rounded-lg text-white font-medium flex items-center gap-2 transition-colors justify-center whitespace-nowrap"><i class="fa-solid ${isPastMonth ? 'fa-lock' : 'fa-wand-magic-sparkles'}"></i> Auto-asignar</button>
                                 <button type="button" onclick="monthCloseApp.openWizard()" class="bg-indigo-600 hover:bg-indigo-700 border border-white/20 px-4 py-2 rounded-lg text-white text-xs font-semibold flex items-center gap-2 transition-colors justify-center whitespace-nowrap shadow-sm" title="Asistente paso a paso para cerrar el mes, cuadrar saldos reales y empezar el nuevo periodo"><i class="fa-solid fa-calendar-check"></i> Cierre mensual</button>
                             </div>
                         </div>
 
-                        <div id="bud-period-bar" class="bg-white rounded-xl shadow-sm border p-2.5 flex flex-col sm:flex-row items-center gap-2 transition-shadow">
-                            <div class="flex items-center gap-1 shrink-0 bg-gray-50 border border-gray-200 rounded-lg px-1.5 py-1 text-xs">
-                                <button type="button" onclick="store.data.settings.currentMonth='${budY - 1}-${String(budM).padStart(2, '0')}'; app.render();" class="p-1 text-gray-500 hover:text-gray-800 rounded" title="Año anterior"><i class="fa-solid fa-chevron-left text-[10px]"></i></button>
-                                <select id="bud-quick-year" onchange="store.data.settings.currentMonth=this.value+'-${String(budM).padStart(2, '0')}'; app.render();" class="bg-transparent font-bold text-gray-800 focus:outline-none cursor-pointer px-1">${budYearOpts}</select>
-                                <button type="button" onclick="store.data.settings.currentMonth='${budY + 1}-${String(budM).padStart(2, '0')}'; app.render();" class="p-1 text-gray-500 hover:text-gray-800 rounded" title="Año siguiente"><i class="fa-solid fa-chevron-right text-[10px]"></i></button>
+                        <div id="bud-period-bar" class="${isPastMonth ? 'bg-slate-800 border-slate-700' : 'bg-white border-gray-200'} rounded-xl shadow-sm border p-2.5 flex flex-col sm:flex-row items-center gap-2 transition-shadow">
+                            <div class="flex items-center gap-1 shrink-0 ${isPastMonth ? 'bg-slate-900 border-slate-600' : 'bg-gray-50 border-gray-200'} border rounded-lg px-1.5 py-1 text-xs">
+                                <button type="button" onclick="store.data.settings.currentMonth='${budY - 1}-${String(budM).padStart(2, '0')}'; app.render();" class="p-1 ${isPastMonth ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-800'} rounded" title="Año anterior"><i class="fa-solid fa-chevron-left text-[10px]"></i></button>
+                                <select id="bud-quick-year" onchange="store.data.settings.currentMonth=this.value+'-${String(budM).padStart(2, '0')}'; app.render();" class="bg-transparent font-bold ${isPastMonth ? 'text-slate-100' : 'text-gray-800'} focus:outline-none cursor-pointer px-1">${budYearOpts}</select>
+                                <button type="button" onclick="store.data.settings.currentMonth='${budY + 1}-${String(budM).padStart(2, '0')}'; app.render();" class="p-1 ${isPastMonth ? 'text-slate-400 hover:text-white' : 'text-gray-500 hover:text-gray-800'} rounded" title="Año siguiente"><i class="fa-solid fa-chevron-right text-[10px]"></i></button>
                             </div>
                             <div class="flex-1 w-full flex items-center gap-1 overflow-x-auto hide-scrollbar">${budMonthBtns}</div>
                         </div>
                     </div>
+                    ${pastMonthBannerHtml}
                     ${(() => {
                         const expenseCats = (store.data.categories || []).filter(c => !engine.isIncomeCategory(c));
                         const totalMonthlyTargets = roundMoney(expenseCats.reduce((s, c) => {
@@ -3276,7 +3299,7 @@
                     })()}
                     
                     ${incomeSectionHtml}
-                    <div class="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="bg-gray-50 border-b border-gray-200 text-xs uppercase text-gray-500"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría / Objetivo mensual</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
+                    <div class="${isPastMonth ? 'bg-slate-50 border-slate-600' : 'bg-white border-gray-200'} rounded-xl shadow-sm border overflow-hidden"><table class="w-full text-left border-collapse"><thead><tr class="${isPastMonth ? 'bg-slate-800 border-b border-slate-700 text-slate-200' : 'bg-gray-50 border-b border-gray-200 text-gray-500'} text-xs uppercase"><th class="p-4 font-semibold"><div class="flex items-center gap-2"><span>Categoría / Objetivo mensual</span>${toggleAllBtn}</div></th><th class="p-4 font-semibold text-right w-32">Asignado</th><th class="p-4 font-semibold hidden md:table-cell text-right">Actividad</th><th class="p-4 font-semibold text-right">Disponible</th></tr></thead><tbody class="divide-y divide-gray-100">`;
                 
                 if(nonEmptyGroups.length === 0) {
                     html += `<tr><td colspan="4" class="p-8 text-center text-gray-500">No hay categorías de gasto configuradas. Ve a "Ajustes y Reglas" para crear tu presupuesto.</td></tr>`;
@@ -3333,13 +3356,16 @@
                                     : '');
                             metaHtml = `<div class="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-500">
                                 <span class="text-gray-400">Meta:</span>
-                                <input type="number" step="0.01" min="0" value="${(Number(c.target) || 0).toFixed(2)}" onchange="app.updateCategoryTarget('${c.id}', this.value)" class="w-20 border border-gray-200 hover:border-gray-300 focus:border-emerald-500 rounded px-1.5 py-0.5 text-right text-[11px] text-gray-700 outline-none bg-white" title="Objetivo mensual (editable)">
+                                <input type="number" step="0.01" min="0" value="${(Number(c.target) || 0).toFixed(2)}" ${isPastMonth ? 'disabled title="No editable en meses históricos"' : `onchange="app.updateCategoryTarget('${c.id}', this.value)" title="Objetivo mensual (editable)"`} class="w-20 border border-gray-200 rounded px-1.5 py-0.5 text-right text-[11px] outline-none ${isPastMonth ? 'bg-slate-100 text-slate-400 cursor-not-allowed' : 'hover:border-gray-300 focus:border-emerald-500 text-gray-700 bg-white'}">
                                 <span class="text-[10px] text-gray-400">€/mes</span>
-                                ${avgBtn}
+                                ${isPastMonth ? '' : avgBtn}
                             </div>`;
                         }
 
-                        html += `<tr class="hover:bg-gray-50"><td class="p-4"><div class="font-medium text-gray-900">${escapeHtml(c.name)}</div>${metaHtml}</td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" onchange="app.updateAllocation('${month}', '${c.id}', this.value)" class="w-full border border-gray-300 rounded-lg py-1.5 px-2 text-right focus:ring-emerald-500 outline-none text-sm"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span onclick="if(${disp} < 0) app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})" class="px-3 py-1 rounded-full text-sm ${disp < 0 ? 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200' : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100')}">${formatCurrency(disp)}</span></td></tr>`;
+                        const dispSpanCls = disp < 0
+                            ? (isPastMonth ? 'bg-red-100 text-red-700 font-bold' : 'bg-red-100 text-red-700 font-bold cursor-pointer hover:bg-red-200')
+                            : (disp > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-gray-100');
+                        html += `<tr class="${isPastMonth ? 'bg-slate-50/70' : 'hover:bg-gray-50'}"><td class="p-4"><div class="font-medium ${isPastMonth ? 'text-slate-700' : 'text-gray-900'}">${escapeHtml(c.name)}</div>${metaHtml}</td><td class="p-4 text-right"><input type="number" step="0.01" value="${assigned.toFixed(2)}" ${isPastMonth ? 'disabled title="No se pueden modificar asignaciones de meses anteriores al actual"' : `onchange="app.updateAllocation('${month}', '${c.id}', this.value)"`} class="w-full border rounded-lg py-1.5 px-2 text-right outline-none text-sm ${isPastMonth ? 'bg-slate-200/70 border-slate-300 text-slate-500 cursor-not-allowed' : 'border-gray-300 focus:ring-emerald-500'}"></td><td class="p-4 text-right text-gray-500 hidden md:table-cell">${formatCurrency(act)}</td><td class="p-4 text-right"><span ${(!isPastMonth && disp < 0) ? `onclick="app.openCoverModal('${month}', '${c.id}', ${Math.abs(disp).toFixed(2)})"` : ''} class="px-3 py-1 rounded-full text-sm ${dispSpanCls}">${formatCurrency(disp)}</span></td></tr>`;
                     });
                 });
                 const budFooterHtml = budTotalCats > 0 ? `<tfoot class="bg-gray-50 border-t-2 border-gray-200 text-xs font-bold text-gray-800"><tr>
@@ -3351,12 +3377,14 @@
                 document.getElementById('main-content').innerHTML = html + `</tbody>${budFooterHtml}</table></div></div>`;
             },
             updateAllocation: (month, catId, valStr) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se pueden modificar asignaciones de meses anteriores al actual', 'error');
                 if(!store.data.allocations[month]) store.data.allocations[month] = {};
                 const parsed = parseFloat(valStr);
                 store.data.allocations[month][catId] = isNaN(parsed) ? 0 : roundMoney(parsed);
                 store.save(); app.render();
             },
             updateExpectedIncome: (month, valStr) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se puede modificar el ingreso previsto de meses anteriores al actual', 'error');
                 if(!store.data.expectedIncome) store.data.expectedIncome = {};
                 const parsed = parseFloat(valStr);
                 store.data.expectedIncome[month] = isNaN(parsed) ? 0 : roundMoney(parsed);
@@ -3410,6 +3438,7 @@
                 ui.showToast(`${toUpdate.length} meta${toUpdate.length === 1 ? '' : 's'} ajustada${toUpdate.length === 1 ? '' : 's'} a la media de los últimos ${hist.monthsUsed} mes(es)`, 'success');
             },
             openCoverModal: (month, targetId, amountNeeded) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se puede cubrir un descubierto en un mes anterior al actual', 'error');
                 const availMap = {};
                 store.data.categories.forEach(c => { if (!engine.isIncomeCategory(c)) availMap[c.id] = engine.getCategoryAvailable(c.id, month); });
                 const opts = engine.buildGroupedCategoryOptions('', {
@@ -3420,6 +3449,7 @@
                 ui.showModal('Cubrir Descubierto', `<p class="mb-4 text-sm text-gray-600">Mueve dinero para cubrir <strong>${formatCurrency(-amountNeeded)}</strong>.</p><select id="cov-src" class="w-full p-2 border rounded-lg mb-4">${opts}</select><input type="number" step="0.01" id="cov-amt" value="${Number(amountNeeded).toFixed(2)}" class="w-full p-2 border rounded-lg">`, `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-50 rounded-lg border">Cancelar</button><button onclick="app.executeCover('${month}', '${targetId}')" class="px-4 py-2 bg-emerald-600 text-white rounded-lg">Cubrir</button>`);
             },
             executeCover: (month, targetId) => {
+                if (isPastMonthStr(month)) return ui.showToast('No se puede cubrir un descubierto en un mes anterior al actual', 'error');
                 const srcId = document.getElementById('cov-src').value, amt = roundMoney(parseFloat(document.getElementById('cov-amt').value));
                 if(isNaN(amt) || amt <= 0) return;
                 if(!store.data.allocations[month]) store.data.allocations[month] = {};
@@ -8032,6 +8062,9 @@
                                         <li><strong>Objetivos mensuales editables y media histórica:</strong> puedes modificar la <strong>Meta (€/mes)</strong> de cada categoría directamente desde <em>Presupuesto</em>. Pulsa <strong>Media (Xm)</strong> en una fila para igualar esa categoría a su gasto medio de los últimos meses, o el botón superior <strong>Metas = media</strong> para ajustar todas las categorías sin fecha límite de una vez (con soporte de <em>Deshacer</em>). En objetivos con fecha límite puedes pulsar el icono de lápiz para editarlos.</li>
                                         <li><strong>Auto-asignar:</strong> reparte automáticamente según las metas configuradas (en variables resta el sobrante del mes anterior; en objetivos con fecha calcula la cuota mensual necesaria).</li>
                                         <li><strong>Cubrir Descubierto:</strong> si una categoría queda en rojo (negativo), pulsa sobre su saldo rojo para traspasar dinero desde otra categoría con saldo positivo.</li>
+                                        <li><strong>Cobertura de liquidez (solo cuentas corrientes) y tarjetas:</strong> la barra bajo el selector de mes compara el saldo en cuentas <em>Corrientes</em> (sin contar efectivo/cash, ahorro ni inversión) frente a tus metas o asignaciones del mes y el <em>crédito disponible</em> de tus tarjetas, avisando si cubres con líquido o necesitas tirar de tarjeta.</li>
+                                        <li><strong>Meses anteriores bloqueados (solo lectura):</strong> al iniciar la app siempre se abre el <strong>mes actual en Presupuesto</strong>. Los meses previos al actual se muestran con fondo oscuro y aviso de <em>Datos históricos</em>: no permiten editar asignaciones, previsiones ni metas, ni ejecutar <em>Auto-asignar</em> o <em>Cubrir descubierto</em> (pulsa <strong>Ir al mes actual</strong> para volver).</li>
+                                        <li><strong>Referencia congelada al empezar desde cero:</strong> en el <em>Cierre mensual</em> modo <em>Empezar periodo realmente desde cero</em>, puedes guardar la media de gasto de los últimos 6 meses en cada categoría (<code>Ref. YYYY (Xm)</code>) para seguir viendo el orden de magnitud aunque se vacíen los movimientos.</li>
                                     </ul>
                                 </div>
                                 <div class="bg-white border rounded-xl p-4 space-y-2">
@@ -8156,7 +8189,7 @@
                     content = `
                         <div class="space-y-4 text-sm">
                             <div class="bg-indigo-50 border border-indigo-200 rounded-xl p-4 space-y-1">
-                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.8)</div>
+                                <div class="flex items-center gap-2 text-indigo-800 font-bold text-base"><i class="fa-solid fa-landmark"></i> Patrimonio, Multidivisa e Inversiones (v0.8.9)</div>
                                 <p class="text-sm text-indigo-900/85">Consolida la fotografía completa del patrimonio familiar (<strong>liquidez, divisas, cripto, bienes inmobiliarios/mobiliarios, pasivos y carteras</strong>) sin alterar tu presupuesto mensual de sobres. Disponible en solo lectura para <strong>Usuario</strong> y con edición completa en <strong>Admin</strong>.</p>
                             </div>
                             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -8200,7 +8233,7 @@
                     </div>`;
             },
             renderTab: () => {
-                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.8</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
+                document.getElementById('main-content').innerHTML = `<div class="max-w-4xl mx-auto pb-20"><div class="mb-4"><h2 class="text-xl font-bold text-gray-900">Centro de Ayuda <span class="text-xs font-medium text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full ml-1 align-middle">v0.8.9</span></h2><p class="text-sm text-gray-500">Guía actualizada para consulta familiar (Usuario) y gestión completa (Admin).</p></div>${helpApp.buildHtml(helpApp._section, false)}</div>`;
             },
             switchTabSection: (section) => {
                 helpApp._section = section;
@@ -8208,7 +8241,7 @@
             },
             openModal: (section = null) => {
                 helpApp._section = section || (store.data?.settings?.isAdmin ? 'admin' : 'usuario');
-                ui.showModal('Ayuda — Usuario y Admin (v0.8.8)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
+                ui.showModal('Ayuda — Usuario y Admin (v0.8.9)', helpApp.buildHtml(helpApp._section, true), `<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-3xl');
             },
             switchModalSection: (section) => {
                 helpApp._section = section;
@@ -10756,6 +10789,7 @@
             },
             setCellOverride: (catId, mStr, flow, valStr) => {
                 if (!store.data?.settings?.isAdmin) return;
+                if (isPastMonthStr(mStr)) return ui.showToast('No se pueden planificar meses anteriores al actual', 'error');
                 const parsed = parseFloat(valStr);
                 if (isNaN(parsed) || parsed < 0) return ui.showToast('Introduce un importe válido (≥ 0)', 'error');
                 if (!store.data.planningSettings || typeof store.data.planningSettings !== 'object') store.data.planningSettings = {};
@@ -10769,6 +10803,7 @@
             },
             clearCellOverride: (catId, mStr, flow) => {
                 if (!store.data?.settings?.isAdmin) return;
+                if (isPastMonthStr(mStr)) return ui.showToast('No se pueden planificar meses anteriores al actual', 'error');
                 const ovKey = `${flow}|${catId}|${mStr}`;
                 if (store.data?.planningSettings?.cellOverrides && Object.prototype.hasOwnProperty.call(store.data.planningSettings.cellOverrides, ovKey)) {
                     delete store.data.planningSettings.cellOverrides[ovKey];
@@ -10813,6 +10848,8 @@
                 if (!fc || !fc.monthData[mStr]) return;
                 const md = fc.monthData[mStr];
                 const isAdmin = !!store.data?.settings?.isAdmin;
+                const isPastCell = isPastMonthStr(mStr);
+                const canEditCell = isAdmin && !isPastCell;
                 const isInc = flow === 'income';
                 const isUnassignedInc = isInc && catId === planning.INCOME_UNASSIGNED_ID;
                 const isUnassignedExp = !isInc && catId === '__expense_unassigned__';
@@ -10836,14 +10873,16 @@
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
                                 <span class="font-bold ${isInc ? 'text-emerald-600' : 'text-red-600'}">${formatCurrency(it.amount)}</span>
-                                ${isAdmin ? `
+                                ${canEditCell ? `
                                     <button type="button" onclick="planningApp.openModal('${escapeHtml(it.id)}')" class="text-gray-400 hover:text-indigo-600" title="Editar movimiento previsto"><i class="fa-solid fa-pen"></i></button>
                                     <button type="button" onclick="ui.closeModal(); planningApp.deleteItem('${escapeHtml(it.id)}')" class="text-gray-400 hover:text-red-600" title="Eliminar movimiento previsto"><i class="fa-solid fa-trash-can"></i></button>
                                 ` : ''}
                             </div>
                         </div>`).join('');
 
-                const overrideBox = isAdmin ? `
+                const overrideBox = isPastCell
+                    ? `<div class="bg-slate-800 border border-slate-700 text-slate-100 rounded-lg p-3 text-xs flex items-center gap-2.5"><i class="fa-solid fa-lock text-amber-300"></i><span><strong>Mes histórico (solo lectura):</strong> no se pueden planificar ni modificar previsiones de meses anteriores al actual (${escapeHtml(getMonthString(new Date()))}).</span></div>`
+                    : (canEditCell ? `
                     <div class="rounded-lg p-3 border ${cell.isOverridden ? 'bg-teal-50 border-teal-300' : 'bg-slate-50 border-slate-200'} space-y-2">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <span class="text-xs font-bold ${cell.isOverridden ? 'text-teal-900' : 'text-gray-800'}"><i class="fa-solid fa-thumbtack mr-1 ${cell.isOverridden ? 'text-teal-600' : 'text-gray-400'}"></i>Ajuste manual de esta celda (prioridad máxima)</span>
@@ -10857,7 +10896,7 @@
                         </div>
                         <p class="text-[10px] text-gray-500">Este importe <strong>se impone</strong> a la media histórica, a los movimientos previstos y a cualquier regla o recurrencia para este mes.</p>
                     </div>`
-                    : (cell.isOverridden ? `<div class="bg-teal-50 border border-teal-200 rounded-lg p-2.5 text-xs text-teal-900"><i class="fa-solid fa-thumbtack text-teal-600 mr-1"></i><strong>Ajuste manual aplicado:</strong> ${formatCurrency(cell.overrideValue)} (sustituye el cálculo automático de ${formatCurrency(cell.autoFinal)}).</div>` : '');
+                    : (cell.isOverridden ? `<div class="bg-teal-50 border border-teal-200 rounded-lg p-2.5 text-xs text-teal-900"><i class="fa-solid fa-thumbtack text-teal-600 mr-1"></i><strong>Ajuste manual aplicado:</strong> ${formatCurrency(cell.overrideValue)} (sustituye el cálculo automático de ${formatCurrency(cell.autoFinal)}).</div>` : ''));
 
                 const prudenceBanner = isInc ? (
                     cell.autoDismissed
@@ -10938,7 +10977,7 @@
                             </details>`;
                         })()}
                     </div>`;
-                const addBtn = (isAdmin && !isUnassignedExp)
+                const addBtn = (canEditCell && !isUnassignedExp)
                     ? `<button type="button" onclick='planningApp.openModal(null, ${JSON.stringify({ kind: isInc ? 'income' : 'expense', groupId: prefillGroupId, categoryId: catId, startMonth: mStr })})' class="px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-sm font-semibold"><i class="fa-solid fa-plus mr-1"></i>Añadir / modificar previsto</button>`
                     : '';
                 ui.showModal(`${isInc ? 'Ingreso' : 'Gasto'} · ${label} (${planning.formatMonthShort(mStr)})`, body, `${addBtn}<button onclick="ui.closeModal()" class="px-4 py-2 bg-gray-800 text-white rounded-lg text-sm font-medium">Cerrar</button>`, 'max-w-xl');
@@ -11404,6 +11443,17 @@
                                 ${isAdmin ? `<button onclick="planningApp.openModal()" class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors"><i class="fa-solid fa-plus"></i> Nuevo previsto</button>` : ''}
                             </div>
                         </div>
+
+                        ${isPastMonthStr(fc.startMonth) ? `<div class="bg-slate-900 border border-slate-700 text-slate-100 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3 text-xs shadow-md">
+                            <div class="flex items-start gap-2.5">
+                                <span class="w-7 h-7 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center shrink-0 mt-0.5"><i class="fa-solid fa-lock"></i></span>
+                                <div>
+                                    <div class="font-bold text-amber-300 uppercase tracking-wide text-[11px]">Incluye meses históricos · Solo lectura</div>
+                                    <p class="text-slate-300 mt-0.5">El inicio seleccionado (<strong>${escapeHtml(fc.startMonth)}</strong>) es anterior al mes actual (<strong>${escapeHtml(getMonthString(new Date()))}</strong>). Los meses previos no se pueden planificar ni editar.</p>
+                                </div>
+                            </div>
+                            <button type="button" onclick="planningApp.setStartMonth('${getMonthString(new Date())}')" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap transition-colors shrink-0"><i class="fa-solid fa-calendar-day mr-1"></i>Ir al mes actual</button>
+                        </div>` : ''}
 
                         <!-- KPIs -->
                         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
